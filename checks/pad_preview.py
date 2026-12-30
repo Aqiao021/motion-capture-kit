@@ -18,14 +18,12 @@ arm, = [o for o in s.objects if o.type=='ARMATURE']
 names = json.loads((folder/'mapping.json').read_text(encoding='utf8'))['matched']
 s.frame_start,s.frame_end = 1,48
 s.frame_set(1)
-# Forward is -Y. The preview expects the same flat-ground facing as Ink.
-height = max((o.matrix_world@Vector(v)).z for o in s.objects if o.type=='MESH' for v in o.bound_box)
+# Measure in evaluated world space. The bind mesh's object bounds may
+# be local to the glTF armature and are not reliable for sizing the pad.
+graph = bpy.context.evaluated_depsgraph_get()
+height = max((o.matrix_world@v.co).z for orig in s.objects if orig.type=='MESH'
+             for o in [orig.evaluated_get(graph)] for v in o.data.vertices)
 scale = height/1.55
-# Set pad height and standoff once from the opening guard and jab reach.
-s.frame_set(21)
-tip = names.get('LeftHandMiddle1',names['LeftHand'])
-anchor = arm.matrix_world@arm.pose.bones[tip].head
-cx,cz,r,plane = .025*scale,anchor.z,.17*scale,-anchor.y-.058*scale
 groups = {}
 for side in ('Left','Right'):
     keys = {v for k,v in names.items() if k.startswith(side+'Hand')}
@@ -37,20 +35,38 @@ for side in ('Left','Right'):
         verts = [v.index for v in obj.data.vertices if sum(g.weight for g in v.groups if g.group in ids)>.55]
         if verts:
             groups[side].append((obj,verts))
-fronts = []
+samples = []
 for f in range(1,49):
     s.frame_set(f)
     graph = bpy.context.evaluated_depsgraph_get()
     frame = {}
     for side,items in groups.items():
+        frame[side] = []
         for obj,ids in items:
             mesh = obj.evaluated_get(graph)
             mat = mesh.matrix_world
-            for i in ids:
-                x,y,z = mat@mesh.data.vertices[i].co
-                if (x-cx)**2+(z-cz)**2<=r*r:
-                    frame[side] = max(frame.get(side,-1.),-y)
-    fronts.append(frame)
+            frame[side].extend(mat@mesh.data.vertices[i].co for i in ids)
+        if not frame[side]:
+            raise ValueError("No skinned vertices for "+side)
+    samples.append(frame)
+# Calibrate once from the surfaces of the two fully extended fists.
+# Retain a fixed target for all frames, including the recovery.
+def centre(points):
+    return sum(points,Vector())/len(points)
+anchors = [centre(samples[20]['Left']),centre(samples[32]['Right'])]
+cx,_,cz = centre(anchors)
+r = max(.17*scale,max(abs(v.x-cx) for v in anchors)+.10*scale)
+plane = min(-v.y for v in anchors)-.028*scale
+fronts = []
+for frame in samples:
+    row = {}
+    for side,points in frame.items():
+        inside = [-v.y for v in points if (v.x-cx)**2+(v.z-cz)**2<=r*r]
+        if inside:
+            row[side] = max(inside)
+    fronts.append(row)
+print('CALIBRATION',height,anchors,plane,r,flush=True)
+print('FRONTS',fronts,flush=True)
 travel,hits = respond(fronts,30,plane)
 report = dict(events=hits,plane_m=plane,max_travel_m=max(travel),travel_m=travel)
 (folder/'impact.json').write_text(json.dumps(report,indent=2),encoding='utf8')
