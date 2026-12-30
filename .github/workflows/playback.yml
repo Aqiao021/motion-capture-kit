@@ -45,8 +45,8 @@ jobs:
           /usr/bin/python3 checks/combo.py output/power
           blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python blender_export.py -- "$PWD/output/power/motion.bvh" 30 "$PWD/output/hands/input.glb"
           blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/pad_preview.py -- --measure "$PWD/output/power"
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/pad_preview.py -- --fixture --blend "$PWD/output/power"
-          /usr/bin/python3 -c "import json; hits=json.load(open('output/power/impact.json'))['events']; assert {h['side'] for h in hits}=={'Left','Right'},hits"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/pad_preview.py -- --fixture --blend --compare "$PWD/output/power"
+          /usr/bin/python3 -c "import json; hits=json.load(open('output/power/impact.json'))['events']; assert [h['side'] for h in hits]==['Left','Right'],hits"
           ffmpeg -hide_banner -loglevel error -framerate 30 -start_number 1 -i output/power/pad/%04d.jpg -framerate 10 -start_number 1 -i output/power/close/%04d.jpg -filter_complex "[0:v]fps=30[a];[1:v]fps=30[b];[a][b]concat=n=2:v=1:a=0[out]" -map "[out]" -pix_fmt yuv420p -c:v libx264 -crf 16 -movflags +faststart output/power/PadTest.mp4
       - uses: actions/upload-artifact@v4
         with:
@@ -55,6 +55,7 @@ jobs:
           if-no-files-found: error
           path: |
             output/power/character.blend
+            output/power/character.glb
             output/power/motion.bvh
             output/power/impact.json
             output/power/PadTest.mp4

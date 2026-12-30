@@ -166,7 +166,12 @@ def bake(source, file, folder, count, fps):
         hips.location = hip_inv @ shift
         hips.keyframe_insert(data_path="location",frame=f,group=hips.name)
     target.animation_data.action.name = "Retarget"
+    source_action = source.animation_data.action
     bpy.data.objects.remove(source,do_unlink=True)
+    # Older glTF exporters can attach the orphaned BVH clip to a target
+    # sharing its bone names. Its translations are not in target space.
+    if source_action and source_action.users==0:
+        bpy.data.actions.remove(source_action)
     scene.frame_set(1)
     bpy.context.view_layer.objects.active = target
     target.select_set(True)
@@ -194,9 +199,10 @@ def bake(source, file, folder, count, fps):
     for obj in added:
         if obj.type in {"ARMATURE","MESH"}:
             obj.select_set(True)
+    modes = bpy.ops.export_scene.gltf.get_rna_type().properties["export_animation_mode"].enum_items
     result = bpy.ops.export_scene.gltf(filepath=str(folder/"character.glb"),export_format="GLB",
             use_selection=True,export_animations=True,export_frame_range=True,
-            export_force_sampling=True,export_animation_mode="ACTIVE_ACTIONS" if bpy.app.version>=(4,4,0) else "ACTIONS")
+            export_force_sampling=True,export_animation_mode="ACTIVE_ACTIONS" if "ACTIVE_ACTIONS" in modes.keys() else "ACTIONS")
     if "FINISHED" not in result:
         raise RuntimeError("GLB 导出失败")
     print("Mapped",len(mapping),"of",len(names),"to",target.name,"scale",ratio)

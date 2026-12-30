@@ -73,8 +73,21 @@ for n in (1,21,33):
     s.frame_set(n)
     print('BONES',n,[(k,tuple(round(t,3) for t in arm.matrix_world@arm.pose.bones[names[k]].head))
           for k in ('Hips','LeftFoot','LeftHand','RightHand')],flush=True)
-if '--measure' in sys.argv:
-    sys.exit(0)
+if '--measure' in sys.argv or '--compare' in sys.argv:
+    import numpy as np
+    track = []
+    for f in range(1,194):
+        s.frame_set(f)
+        track.append([tuple(arm.matrix_world@arm.pose.bones[key].head) for key in names.values()])
+    path = folder/'glb_track.npy'
+    if '--measure' in sys.argv:
+        np.save(path,track)
+        sys.exit(0)
+    error = np.linalg.norm(np.load(path)-np.array(track),axis=2).max()
+    print('ROUNDTRIP mm',error*1000,flush=True)
+    if not error<.001:
+        raise ValueError('Mismatched GLB joint positions')
+    s.frame_set(1)
 travel,hits = respond(fronts,30,plane)
 report = dict(events=hits,plane_m=plane,max_travel_m=max(travel),travel_m=travel)
 (folder/'impact.json').write_text(json.dumps(report,indent=2),encoding='utf8')
