@@ -33,6 +33,11 @@ jobs:
       - name: Sample skin and both feet in the game engine
         run: |
           "$RUNNER_TEMP/Godot_v4.4.1-stable_linux.x86_64" --headless --path checks --script game.gd -- "$PWD/output/fixture/character.glb"
+      - name: Check grounded reach and recovery on a generic rig
+        run: |
+          /usr/bin/python3 checks/movement.py output/turn
+          blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python blender_export.py -- "$PWD/output/turn/motion.bvh" 30 "$PWD/output/fixture/input.glb"
+          blender -b --factory-startup --disable-autoexec output/turn/character.blend --python-exit-code 1 --python checks/sole.py -- --check-turn
       - name: Save the verified game sample
         uses: actions/upload-artifact@v4
         with:

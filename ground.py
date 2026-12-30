@@ -91,6 +91,29 @@ def correct(rest, shifts, rotations, settings, fps):
             w = w*w*(3-2*w)
             if i not in constraints[side] or constraints[side][i][0]<w:
                 constraints[side][i] = (w,goal,facing)
+    max_shift = 0.
+    if settings.get("dynamic"):
+        # Estimate upper-body mass displacement using current world-space limb
+        # segments. Counter-shift only during supported double stance, before IK.
+        offsets = []
+        for i,r in enumerate(rotations):
+            d = Vector((0,0,0))
+            for side in SIDES:
+                for a,b,mass in (("Arm","ForeArm",.035),("ForeArm","Hand",.016)):
+                    bone = side+a
+                    link = rest[side+b]-rest[bone]
+                    d += (r[bone]@link-rotations[0][bone]@link)*mass
+            head = rest["Head"]-rest["Hips"]
+            d += (r["Spine"]@head-rotations[0]["Spine"]@head)*.19
+            d.z = 0
+            limit = .045*head.length
+            offsets.append(-d*min(1.,limit/max(d.length,1e-6)))
+        for i,shift in enumerate(shifts):
+            weight = min(constraints[s].get(i,(0,))[0] for s in SIDES)
+            window = offsets[max(0,i-fade):i+fade+1]
+            correction = sum(window,Vector((0,0,0)))*(weight/len(window))
+            shift += correction
+            max_shift = max(max_shift,correction.length)
     for side,frames in constraints.items():
         for i,(w,goal,_) in frames.items():
             a,b,c = position_chain(rest,shifts[i],rotations[i],side)
@@ -118,4 +141,5 @@ def correct(rest, shifts, rotations, settings, fps):
                             after_mm=drift(after),height_error_mm=round(float(
                                 np.max(np.abs(after[:,2]-rest[side+"Foot"].z)))*1000,3)))
     return dict(mode="planted" if stance else "auto",segments=results,
+                max_balance_shift_mm=round(max_shift*1000,3),
                 max_pelvis_drop_mm=round(float(-min(drops))*1000,2))

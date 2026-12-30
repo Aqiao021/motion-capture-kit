@@ -59,4 +59,9 @@ if "--check-fixture" in __import__("sys").argv:
         assert (segment["first"],segment["last"])==(1,61)
         assert segment["peak_drift_mm"]<1
         assert max(abs(segment["min_floor_mm"]),abs(segment["max_floor_mm"]))<2
+if "--check-turn" in __import__("sys").argv:
+    game = json.loads((folder/"game.json").read_text())
+    assert game["frames"]==151 and game["clothing"]["status"]=="unverified"
+    assert 0 < game["balance_shift_mm"] < 35
+    assert all(s["peak_drift_mm"]<1 for probe in stats.values() for s in probe["segments"])
 (folder/"sole.json").write_text(json.dumps(stats,indent=2),encoding="utf8")

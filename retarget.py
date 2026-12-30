@@ -91,6 +91,11 @@ def bake(source, file, folder, count, fps):
         children = [c.name for c in source.data.bones[k].children if c.name in mapping]
         if k.endswith("Hand") and k+"Middle1" in mapping:
             children = [k+"Middle1"]
+        if settings.get("dynamic") and k.endswith("Hand") and not children:
+            # A 21-joint track lacks finger bases. Carry the rest forearm axis
+            # into the wrist instead of applying a T-pose directly to an A-pose.
+            fore = k[:-4]+"ForeArm"
+            correction = (dest[k]-dest[fore]).rotation_difference(align@(rest[k]-rest[fore]))
         if k.startswith(("Left","Right")) and len(children)==1:
             c = children[0]
             u = dest[c]-dest[k]
@@ -124,6 +129,7 @@ def bake(source, file, folder, count, fps):
         events=settings.get("speed_events",[]),contacts=settings.get("contacts",[]))
     game["target_contacts"] = metrics["segments"]
     game["target_mode"] = metrics["mode"]
+    game["balance_shift_mm"] = metrics.get("max_balance_shift_mm",0.)
     game_file.write_text(json.dumps(game,indent=2),encoding="utf8")
     previous = {}
     for f,(delta,shift) in enumerate(zip(rotations,shifts),1):
@@ -142,9 +148,9 @@ def bake(source, file, folder, count, fps):
     scene.frame_set(1)
     bpy.context.view_layer.objects.active = target
     target.select_set(True)
-    if settings.get("drape"):
+    if settings.get("drape") or settings.get("dynamic"):
         from garment import bake_clothing
-        report["garment"] = bake_clothing(target,added,mapping,fps,settings.get("fabric","auto"))
+        report["garment"] = bake_clothing(target,added,mapping,fps,settings.get("fabric","auto"),settings.get("dynamic",False))
         (folder/"mapping.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
     from surface import inspect_character
     inspection = inspect_character(scene,target,folder)

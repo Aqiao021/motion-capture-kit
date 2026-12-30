@@ -23,7 +23,7 @@ def profile_for(arm, objects):
     return None
 
 
-def bake_clothing(arm, objects, mapping, fps, fabric="auto"):
+def bake_clothing(arm, objects, mapping, fps, fabric="auto", dynamic=False):
     profile = profile_for(arm, objects)
     if not profile:
         return {'status':'unsupported'}
@@ -43,7 +43,8 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto"):
         control('Knit',hip,(0,-.12,.8))
     else:
         for i in range(4):
-            control('Train'+str(i),hip,(0,.04,.51-.14*i))
+            for suffix in (('L','C','R') if dynamic else ('',)):
+                control('Train'+suffix+str(i),hip,(0,.04,.51-.14*i))
         control('Apron',hip,(0,-.10,.53))
         control('Tassel',hip,(0,-.11,.40))
         for side,sign in [('Left',1),('Right',-1)]:
@@ -122,7 +123,12 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto"):
             part = mat.get(i)
             if part in (1,8) and z<.565:
                 front = 1. if part==8 else ramp((-.021-y)/.043)
-                data = band('Train',(.495-z)/.143,4)
+                if dynamic:
+                    w = ramp(abs(x)/.155)
+                    data = {k:t*v for suffix,t in [('L' if x>0 else 'R',w),('C',1-w)]
+                            for k,v in band('Train'+suffix,(.495-z)/.143,4).items()}
+                else:
+                    data = band('Train',(.495-z)/.143,4)
                 bow = ramp((.443-z)/.105) if part==8 else 0
                 w = ramp((.565-z)/.068)
                 return {**{k:v*(1-front)*w for k,v in data.items()},
@@ -168,12 +174,17 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto"):
     if fabric=="auto":
         fabric = "silk" if profile=="robe" else "cotton"
     spring = Springs(fps,fabric)
+    if dynamic:
+        from secondary import Secondary
+        driver = Secondary(profile,fabric,arm,rest,pose,mapping,fps)
     for frame in range(scene.frame_start,scene.frame_end+1):
         scene.frame_set(frame)
         hips = pose(hip)@rest[hip].inverted()
         # For the unarmed squat, allow the palms to meet but keep wrists apart.
         axis = hips.to_quaternion()@Vector((1,0,0))
-        if profile=='robe':
+        if dynamic:
+            driver.step(frame,hips)
+        if profile=='robe' and not dynamic:
             # Broad sleeves need space at the elbows even with both wrists apart.
             for side,sign in [('Left',1),('Right',-1)]:
                 key = mapping[side+'Arm']
@@ -189,7 +200,7 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto"):
         gap = (wrists[0]-wrists[1]).dot(axis)
         size = .192 if profile=='pleated' else .112
         opening = ramp((size*1.5-gap)/(size*1.35))*(.475 if profile=="pleated" else .40)
-        if opening>0:
+        if opening>0 and not dynamic:
             for side,sign in [('Left',1),('Right',-1)]:
                 b = arm.pose.bones[mapping[side+'ForeArm']]
                 direction = (pose(mapping[side+'Hand']).translation-pose(b.name).translation).normalized()
@@ -219,7 +230,14 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto"):
                     knee = left if sign>0 else right
                     ripple = spring.lag(suffix+str(i),knee,2.15+.85*f,.38)
                     swing = a+.12*ripple*(1-.7*f)
-                    place('Drape'+suffix+str(i),hips@pivot(center,Quaternion((1,0,0),-swing),offset))
+                    cloth = hips@pivot(center,Quaternion((1,0,0),-swing),offset)
+                    if dynamic:
+                        shift = driver.offset(2,i,0 if sign>0 else 1)
+                        local_shift = hips.to_quaternion().inverted()@shift
+                        # Rotate about the waistband to leave the attachment in place.
+                        tilt = Quaternion((0,1,0),-local_shift.x*3.5)@Quaternion((1,0,0),local_shift.y*2.4)
+                        cloth = cloth@pivot(center,tilt)
+                    place('Drape'+suffix+str(i),cloth)
             place('Knit',hips@Matrix.Translation((0,-.05*sin(angle),.059*sin(angle))))
         else:
             # The back hem must trail behind the hips as the available height falls.
@@ -241,7 +259,18 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto"):
                 if i==3 and hem:
                     low = min((train@v).z for v in hem)
                     train = Matrix.Translation((0,0,max(0.,.006-low)))@train
-                place('Train'+str(i),train)
+                if dynamic:
+                    for suffix,col in [('L',6),('C',3),('R',0)]:
+                        shift = driver.offset(i,col)
+                        if suffix!="C" and i>0:
+                            sign = 1 if suffix=="L" else -1
+                            minimum = driver.clearance[sign]*(.35 if i==1 else 1.)
+                            shift += axis*sign*max(0.,minimum-sign*shift.dot(axis))
+                        if i==3:
+                            shift.z = max(0,shift.z)
+                        place('Train'+suffix+str(i),Matrix.Translation(shift)@train)
+                else:
+                    place('Train'+str(i),train)
             for side,sign in [('Left',1),('Right',-1)]:
                 key = mapping[side+'ForeArm']
                 arm_delta = pose(key)@rest[key].inverted()
@@ -255,4 +284,4 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto"):
                     offset = axis*(sign*(.030-.016*i))
                     place(side+'Silk'+str(i),pivot(anchor,rot,offset)@arm_delta)
     scene.frame_set(scene.frame_start)
-    return {'status':'baked','profile':profile,'controls':list(bones),'fabric':fabric}
+    return {'simulation':driver.stats() if dynamic else None,'status':'baked','profile':profile,'controls':list(bones),'fabric':fabric}

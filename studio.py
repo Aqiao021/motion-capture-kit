@@ -109,9 +109,12 @@ class Studio:
         ttk.Combobox(blade,textvariable=self.blade,width=6,state="readonly",
                      values=("关闭","左手","右手")).pack(side="left",padx=8)
         self.fabric = tk.StringVar(value="关闭")
-        ttk.Label(blade,text="深蹲衣摆").pack(side="left")
+        self.costume = tk.StringVar(value="关闭")
+        ttk.Combobox(blade,textvariable=self.costume,width=8,state="readonly",
+                     values=("关闭","动态衣发","深蹲衣摆")).pack(side="left")
+        self.fabric.set("自动")
         ttk.Combobox(blade,textvariable=self.fabric,width=5,state="readonly",
-                     values=("关闭","自动","轻纱","棉布","厚布")).pack(side="left",padx=4)
+                     values=("自动","轻纱","棉布","厚布")).pack(side="left",padx=4)
         cam = ttk.Frame(left)
         cam.pack(fill="x")
         ttk.Checkbutton(cam,text="固定机位三维位移 · 水平视角°",variable=self.depth).pack(side="left")
@@ -222,7 +225,10 @@ class Studio:
         self.other = None
         options["blade"] = {"左手":"Left","右手":"Right"}.get(self.blade.get())
         options["fabric"] = {"轻纱":"silk","棉布":"cotton","厚布":"denim"}.get(self.fabric.get(),"auto")
-        options.update(drape=self.fabric.get()!="关闭",finger_skin=self.skin.get(),planted=self.planted.get(),duo=self.duo.get(),prop=self.prop.get(),complete=self.complete.get())
+        if self.costume.get()=="关闭":
+            options["fabric"] = "auto"
+        options["dynamic"] = self.costume.get()=="动态衣发"
+        options.update(drape=self.costume.get()=="深蹲衣摆",finger_skin=self.skin.get(),planted=self.planted.get(),duo=self.duo.get(),prop=self.prop.get(),complete=self.complete.get())
         self.busy = True
         if self.playing:
             self.toggle()
@@ -324,12 +330,15 @@ class Studio:
                     msg += "（不足，已保留身体）"
             if (self.folder/"character.blend").is_file():
                 msg += "\n已输出角色 BLEND、FBX 和 GLB"
-            if report.get("drape"):
+            if report.get("drape") or report.get("dynamic"):
                 info = json.loads((self.folder/"mapping.json").read_text(encoding="utf8"))
                 if info.get("garment",{}).get("status")=="baked":
-                    msg += "\n已烘焙衣摆和手臂避让"
+                    if report.get("dynamic"):
+                        msg += "\n已烘焙动态衣发"
+                    else:
+                        msg += "\n已烘焙衣摆和手臂避让"
                 else:
-                    msg += "\n未适配此版型，已保留普通定桩动作"
+                    msg += "\n未适配此版型，衣发需手动处理"
             if report.get("combat") and report["source_fps"]<30:
                 msg += "\n原片不足 30 fps，快速挥击建议用 60 fps 拍摄。"
             if self.other:
