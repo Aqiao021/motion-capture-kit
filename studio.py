@@ -57,6 +57,7 @@ class Studio:
         self.fingers = tk.BooleanVar()
         self.combat = tk.BooleanVar()
         self.lock = tk.BooleanVar(value=True)
+        self.planted = tk.BooleanVar()
         self.output = tk.StringVar(value=str(HERE/"output"))
         self.fps = tk.IntVar(value=30)
         self.smooth = tk.DoubleVar(value=1)
@@ -94,7 +95,7 @@ class Studio:
                         variable=self.travel).pack(anchor="w",pady=6)
         tools = ttk.Frame(left)
         tools.pack(fill="x")
-        for title,var in [("脚底防滑",self.lock),("手指追踪",self.fingers),("快速打斗",self.combat)]:
+        for title,var in [("防滑",self.lock),("定桩",self.planted),("手指追踪",self.fingers),("快速打斗",self.combat)]:
             ttk.Checkbutton(tools,text=title,variable=var).pack(side="left",padx=(0,9))
         extra = ttk.Frame(left)
         extra.pack(fill="x",pady=5)
@@ -202,7 +203,7 @@ class Studio:
         self.show3d.configure(state="disabled")
         self.inspect.configure(state="disabled")
         self.other = None
-        options.update(duo=self.duo.get(),prop=self.prop.get(),complete=self.complete.get())
+        options.update(planted=self.planted.get(),duo=self.duo.get(),prop=self.prop.get(),complete=self.complete.get())
         self.busy = True
         if self.playing:
             self.toggle()
@@ -287,7 +288,7 @@ class Studio:
                 if len(self.points)==21:
                     msg += "（不足，已保留身体）"
             if (self.folder/"character.blend").is_file():
-                msg += "\n角色动画已输出至 character.blend"
+                msg += "\n已输出角色 BLEND、FBX 和 GLB"
             if report.get("combat") and report["source_fps"]<30:
                 msg += "\n原片不足 30 fps，快速挥击建议用 60 fps 拍摄。"
             if self.other:

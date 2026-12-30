@@ -99,22 +99,30 @@ def bake(source, file, folder, count, fps):
     support = min(p.z for k,p in rest.items() if k.endswith(("Foot","ToeBase")))
     origin = rest['Hips'].copy()
     origin.z -= support
-    previous = {}
+    rotations,shifts = [],[]
     for f in range(1,count+1):
         scene.frame_set(f)
         delta = {}
         for k,(b,s0,d0,corr,parent) in bindings.items():
             src = (source.matrix_world @ source.pose.bones[k].matrix).to_quaternion()
             delta[k] = align @ src @ s0.inverted() @ align.inverted() @ corr
-            # The target rest frame absorbs local roll and unmapped helper bones.
+        hip = source.matrix_world @ source.pose.bones["Hips"].head
+        rotations.append(delta)
+        shifts.append((align @ (hip-origin))*ratio)
+    from ground import correct
+    metrics = correct(dest,shifts,rotations,settings,fps)
+    (folder/"ground.json").write_text(json.dumps(metrics,indent=2),encoding="utf8")
+    previous = {}
+    for f,(delta,shift) in enumerate(zip(rotations,shifts),1):
+        for k,(b,s0,d0,corr,parent) in bindings.items():
             q = d0.inverted() @ delta.get(parent,Quaternion()).inverted() @ delta[k] @ d0
+            q.normalize()
             if k in previous and previous[k].dot(q)<0:
                 q.negate()
             previous[k] = q
             b.rotation_quaternion = q
             b.keyframe_insert(data_path="rotation_quaternion",frame=f,group=b.name)
-        hip = source.matrix_world @ source.pose.bones["Hips"].head
-        hips.location = hip_inv @ (align @ (hip-origin)*ratio)
+        hips.location = hip_inv @ shift
         hips.keyframe_insert(data_path="location",frame=f,group=hips.name)
     target.animation_data.action.name = "Retarget"
     bpy.data.objects.remove(source,do_unlink=True)
@@ -127,4 +135,13 @@ def bake(source, file, folder, count, fps):
                             add_leaf_bones=False,bake_anim=True,bake_anim_use_all_actions=False,
                             bake_anim_use_nla_strips=False,bake_anim_simplify_factor=0,
                             axis_forward="-Z",axis_up="Y")
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in added:
+        if obj.type in {"ARMATURE","MESH"}:
+            obj.select_set(True)
+    result = bpy.ops.export_scene.gltf(filepath=str(folder/"character.glb"),export_format="GLB",
+            use_selection=True,export_animations=True,export_frame_range=True,
+            export_force_sampling=True,export_animation_mode="ACTIVE_ACTIONS" if bpy.app.version>=(4,4,0) else "ACTIONS")
+    if "FINISHED" not in result:
+        raise RuntimeError("GLB 导出失败")
     print("Mapped",len(mapping),"of",len(names),"to",target.name,"scale",ratio)

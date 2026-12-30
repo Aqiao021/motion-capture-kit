@@ -159,7 +159,9 @@ def convert(times, world, pixels, fps, smooth, in_place, **options):
 def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
             model=HERE/"pose_landmarker_full.task", progress=print, *,
             foot_lock=True, combat=False, fingers=False, target=None,
-            duo=False, hfov=None, prop=False, complete=False):
+            duo=False, hfov=None, prop=False, complete=False, planted=False):
+    if planted and (not target or not foot_lock):
+        raise ValueError("双脚定桩需要目标角色并开启脚底防滑")
     if complete and not target:
         raise ValueError("补辅助骨需要指定目标角色")
     if target and (not blender or not Path(target).is_file() or Path(target).suffix.lower() not in (".glb",".fbx")):
@@ -184,6 +186,7 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
             raise ValueError(f"人物 {i+1} 跟踪失败，请裁剪到全员在场的片段。{error}") from error
         report["identity_uncertain"] = uncertain
         report["actor"] = i+1
+        report["planted"] = bool(planted)
         report["complete_rig"] = bool(complete)
         if prop:
             report["prop"] = prop_track(raw[0],marks,raw[2],np.arange(len(pos))/fps)
@@ -248,4 +251,5 @@ if __name__ == "__main__":
     parser.add_argument("--hfov",type=float,help="固定机位水平视场角，单位度")
     parser.add_argument("--prop",action="store_true",help="追踪青色握柄和洋红尖端")
     parser.add_argument("--complete",action="store_true",help="为角色补充缺失的辅助骨")
+    parser.add_argument("--planted",action="store_true",help="整个片段双脚都不移动，仅用于站桩和深蹲")
     extract(**vars(parser.parse_args()))
