@@ -53,6 +53,12 @@ def bake(source, file, folder, count, fps):
         all_names = names+[s+k for s in ("Left","Right") for k in LIMB if s+k not in names]
         generated = complete_rig(target,match(all_names,[b.name for b in target.pose.bones]))
         mapping = match(names,[b.name for b in target.pose.bones])
+    skin = {}
+    if settings.get("finger_skin") and generated and "LeftHandIndex1" in names:
+        from skin import fit_hand
+        for side in ("Left","Right"):
+            skin[side] = fit_hand(target,added,mapping[side+"Hand"],mapping[side+"ForeArm"],side,generated)
+    weighted = {k for hand in skin.values() for k in hand.get("bones",[])}
     missing = sorted(REQUIRED-set(mapping))
     invalid = []
     inverse = {v:k for k,v in mapping.items()}
@@ -62,7 +68,7 @@ def bake(source, file, folder, count, fps):
         actual = next((inverse[b.name] for b in target.data.bones[v].parent_recursive if b.name in inverse),None)
         if expected!=actual:
             invalid.append([k,expected,actual])
-    report = dict(added_unweighted=generated,matched=mapping, missing_required=missing, hierarchy_errors=invalid,
+    report = dict(finger_skin=skin,added_unweighted=sorted(set(generated)-weighted),matched=mapping, missing_required=missing, hierarchy_errors=invalid,
                   omitted=sorted(set(names)-set(mapping)))
     (folder/"mapping.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
     if missing or invalid:
@@ -112,6 +118,13 @@ def bake(source, file, folder, count, fps):
     from ground import correct
     metrics = correct(dest,shifts,rotations,settings,fps)
     (folder/"ground.json").write_text(json.dumps(metrics,indent=2),encoding="utf8")
+    game_file = folder/"game.json"
+    game = json.loads(game_file.read_text(encoding="utf8")) if game_file.exists() else dict(
+        fps=fps,frames=count,duration_to_last_key_s=(count-1)/fps,
+        events=settings.get("speed_events",[]),contacts=settings.get("contacts",[]))
+    game["target_contacts"] = metrics["segments"]
+    game["target_mode"] = metrics["mode"]
+    game_file.write_text(json.dumps(game,indent=2),encoding="utf8")
     previous = {}
     for f,(delta,shift) in enumerate(zip(rotations,shifts),1):
         for k,(b,s0,d0,corr,parent) in bindings.items():

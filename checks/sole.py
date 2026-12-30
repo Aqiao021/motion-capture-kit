@@ -7,7 +7,6 @@ import numpy as np
 folder = Path(bpy.data.filepath).parent
 mapping = json.loads((folder/"mapping.json").read_text(encoding="utf8"))["matched"]
 scene = bpy.context.scene
-arm = next(o for o in scene.objects if o.type=="ARMATURE")
 ground = json.loads((folder/"ground.json").read_text()) if (folder/"ground.json").exists() else {}
 stats = {}
 for side in ("Left","Right"):
@@ -28,7 +27,7 @@ for side in ("Left","Right"):
     if not meshes:
         raise ValueError("No sole vertices: "+side)
     bands = [(o,[i for i,z in group if z<minimum+.005]) for o,group in meshes]
-    poses,ankles = [],[]
+    poses = []
     for frame in range(scene.frame_start,scene.frame_end+1):
         scene.frame_set(frame)
         graph = bpy.context.evaluated_depsgraph_get()
@@ -39,7 +38,6 @@ for side in ("Left","Right"):
             mesh = obj.evaluated_get(graph)
             coords.extend(tuple(mesh.matrix_world@mesh.data.vertices[i].co) for i in ids)
         poses.append(coords)
-        ankles.append(tuple(arm.matrix_world@arm.pose.bones[mapping[side+"Foot"]].head))
     poses = np.array(poses)
     frames = [(s["first"],s["last"]) for s in ground.get("segments",[]) if s["side"]==side]
     segments = []
@@ -52,4 +50,10 @@ for side in ("Left","Right"):
                              max_floor_mm=round(float(floor.max()*1000),3)))
     stats[side] = dict(vertices=poses.shape[1],segments=segments)
 print("SOLE",json.dumps(stats))
+if "--check-fixture" in __import__("sys").argv:
+    for probe in stats.values():
+        segment, = probe["segments"]
+        assert (segment["first"],segment["last"])==(1,61)
+        assert segment["peak_drift_mm"]<1
+        assert max(abs(segment["min_floor_mm"]),abs(segment["max_floor_mm"]))<2
 (folder/"sole.json").write_text(json.dumps(stats,indent=2),encoding="utf8")

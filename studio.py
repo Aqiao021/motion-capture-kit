@@ -58,6 +58,7 @@ class Studio:
         self.combat = tk.BooleanVar()
         self.lock = tk.BooleanVar(value=True)
         self.planted = tk.BooleanVar()
+        self.skin = tk.BooleanVar()
         self.output = tk.StringVar(value=str(HERE/"output"))
         self.fps = tk.IntVar(value=30)
         self.smooth = tk.DoubleVar(value=1)
@@ -99,8 +100,14 @@ class Studio:
             ttk.Checkbutton(tools,text=title,variable=var).pack(side="left",padx=(0,9))
         extra = ttk.Frame(left)
         extra.pack(fill="x",pady=5)
-        for label,v in [("双人",self.duo),("双色道具",self.prop),("补辅助骨",self.complete)]:
+        for label,v in [("双人",self.duo),("双色道具",self.prop),("补骨",self.complete),("试配指权重",self.skin)]:
             ttk.Checkbutton(extra,text=label,variable=v).pack(side="left",padx=(0,8))
+        blade = ttk.Frame(left)
+        blade.pack(fill="x")
+        self.blade = tk.StringVar(value="关闭")
+        ttk.Label(blade,text="无标直杆 · 第一人").pack(side="left")
+        ttk.Combobox(blade,textvariable=self.blade,width=6,state="readonly",
+                     values=("关闭","左手","右手")).pack(side="left",padx=8)
         cam = ttk.Frame(left)
         cam.pack(fill="x")
         ttk.Checkbutton(cam,text="固定机位三维位移 · 水平视角°",variable=self.depth).pack(side="left")
@@ -203,7 +210,8 @@ class Studio:
         self.show3d.configure(state="disabled")
         self.inspect.configure(state="disabled")
         self.other = None
-        options.update(planted=self.planted.get(),duo=self.duo.get(),prop=self.prop.get(),complete=self.complete.get())
+        options["blade"] = {"左手":"Left","右手":"Right"}.get(self.blade.get())
+        options.update(finger_skin=self.skin.get(),planted=self.planted.get(),duo=self.duo.get(),prop=self.prop.get(),complete=self.complete.get())
         self.busy = True
         if self.playing:
             self.toggle()
@@ -273,6 +281,10 @@ class Studio:
                     for j in sorted(set(ids)):
                         idx = min(self.count-1,round(seconds[j-1]*self.rate))
                         self.flags.setdefault(idx,set()).add(f"人物 {actor} · {label}")
+                if summary.get("combat"):
+                    for e in summary.get("speed_events",[]):
+                        label = f"人物 {actor} · {e['joint']} 峰速 {e['speed_m_s']:.2f} m/s"
+                        self.flags.setdefault(e["peak"]-1,set()).add(label)
                 idx = summary["lowest_toe_frame"]-1
                 self.flags.setdefault(idx,set()).add(f"人物 {actor} · 最低脚尖")
             self.inspect.configure(state="normal")

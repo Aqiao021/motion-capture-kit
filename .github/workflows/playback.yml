@@ -28,7 +28,18 @@ jobs:
         run: |
           /usr/bin/python3 checks/fixture.py
           blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python blender_export.py -- "$PWD/output/fixture/motion.bvh" 30 "$PWD/output/fixture/input.glb"
-          blender -b --factory-startup --disable-autoexec output/fixture/character.blend --python-exit-code 1 --python checks/sole.py
+          blender -b --factory-startup --disable-autoexec output/fixture/character.blend --python-exit-code 1 --python checks/sole.py -- --check-fixture
       - name: Sample skin and both feet in the game engine
         run: |
           "$RUNNER_TEMP/Godot_v4.4.1-stable_linux.x86_64" --headless --path checks --script game.gd -- "$PWD/output/fixture/character.glb"
+      - name: Save the verified game sample
+        uses: actions/upload-artifact@v4
+        with:
+          name: planted-squat
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            output/fixture/character.glb
+            output/fixture/character.fbx
+            output/fixture/game.json
+            output/fixture/sole.json

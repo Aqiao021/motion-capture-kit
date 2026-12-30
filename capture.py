@@ -81,7 +81,7 @@ def hand_detector(mp,count=2):
         running_mode=vision.RunningMode.VIDEO,num_hands=count))
 
 
-def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=False):
+def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=False, blade=None):
     import mediapipe as mp
     vision = mp.tasks.vision
     options = vision.PoseLandmarkerOptions(
@@ -114,6 +114,13 @@ def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=Fa
             size = (rgb.shape[1],rgb.shape[0])
             if prop:
                 marks.append(markers(rgb))
+            elif blade:
+                from blade import straight_prop
+                mark = np.full((2,2),np.nan)
+                if 0 in chosen:
+                    xy = detections[chosen[0]][1]
+                    mark = straight_prop(rgb,xy[15+int(blade=="Right")],torso(xy,rgb)[1])
+                marks.append(mark)
             results = tracker.detect_for_video(frame,last_ms) if tracker else None
             record = {}
             if tracker and duo and chosen:
@@ -159,7 +166,11 @@ def convert(times, world, pixels, fps, smooth, in_place, **options):
 def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
             model=HERE/"pose_landmarker_full.task", progress=print, *,
             foot_lock=True, combat=False, fingers=False, target=None,
-            duo=False, hfov=None, prop=False, complete=False, planted=False):
+            duo=False, hfov=None, prop=False, complete=False, planted=False, finger_skin=False, blade=None):
+    if blade and (prop or blade not in ("Left","Right")):
+        raise ValueError("无标直杆请选择左手或右手，且不要同时启用双色道具")
+    if finger_skin:
+        complete = fingers = True
     if planted and (not target or not foot_lock):
         raise ValueError("双脚定桩需要目标角色并开启脚底防滑")
     if complete and not target:
@@ -170,7 +181,7 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
     if video.suffix.lower() not in {".mp4",".mov",".m4v",".mkv",".avi",".webm"}:
         raise ValueError("请选择 MP4、MOV、M4V、MKV、AVI 或 WebM")
     progress("准备模型，首次运行需要联网下载")
-    tracks,size,marks,uncertain = estimate(video,model,progress,fingers,combat,duo,prop)
+    tracks,size,marks,uncertain = estimate(video,model,progress,fingers,combat,duo,prop,blade)
     prepared = []
     for i,raw in enumerate(tracks):
         try:
@@ -186,10 +197,12 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
             raise ValueError(f"人物 {i+1} 跟踪失败，请裁剪到全员在场的片段。{error}") from error
         report["identity_uncertain"] = uncertain
         report["actor"] = i+1
+        report["finger_skin"] = bool(finger_skin)
         report["planted"] = bool(planted)
         report["complete_rig"] = bool(complete)
-        if prop:
-            report["prop"] = prop_track(raw[0],marks,raw[2],np.arange(len(pos))/fps)
+        if prop or (blade and i==0):
+            report["prop"] = prop_track(raw[0],marks,raw[2],np.arange(len(pos))/fps,blade)
+            report["prop"]["mode"] = "straight" if blade else "markers"
         prepared.append((raw,pos,angles,report))
     if duo and hfov is not None:
         offset = np.subtract(prepared[1][3]["camera_origin"],prepared[0][3]["camera_origin"])
@@ -220,6 +233,9 @@ def export_take(folder,raw,pos,angles,report,fps,fingers,blender,target,progress
     folder.mkdir(parents=True)
     bvh = folder/"motion.bvh"
     write_bvh(bvh,pos,angles,fps,rig)
+    game = dict(fps=fps,frames=len(pos),duration_to_last_key_s=(len(pos)-1)/fps,
+                events=report["speed_events"],contacts=report["contacts"])
+    (folder/"game.json").write_text(json.dumps(game,indent=2),encoding="utf8")
     (folder/"quality.json").write_text(json.dumps(report,indent=2),encoding="utf8")
     np.savez_compressed(folder/"landmarks.npz",time=raw[0],world=raw[1],pixels=raw[2],hands=raw[3])
     if blender:
@@ -249,7 +265,9 @@ if __name__ == "__main__":
     parser.add_argument("--no-foot-lock",dest="foot_lock",action="store_false")
     parser.add_argument("--duo",action="store_true",help="双人分别输出")
     parser.add_argument("--hfov",type=float,help="固定机位水平视场角，单位度")
+    parser.add_argument("--blade",choices=["Left","Right"],help="第一人持直杆道具的手，无色标实验模式")
     parser.add_argument("--prop",action="store_true",help="追踪青色握柄和洋红尖端")
     parser.add_argument("--complete",action="store_true",help="为角色补充缺失的辅助骨")
     parser.add_argument("--planted",action="store_true",help="整个片段双脚都不移动，仅用于站桩和深蹲")
+    parser.add_argument("--finger-skin",action="store_true",help="在目标副本中试配指骨蒙皮，自动启用补骨和手指追踪")
     extract(**vars(parser.parse_args()))

@@ -2,7 +2,8 @@
 import warnings
 
 import numpy as np
-from scipy.interpolate import interp1d
+from scipy.interpolate import interp1d, PchipInterpolator
+from dynamics import resolve_roll, flex_limit, motion_events
 from stabilize import filter_motion, lock_feet, remove_spikes
 from scipy.spatial.transform import Rotation as R
 
@@ -57,7 +58,7 @@ def swing(rest, target):
     return R.from_quat(q)
 
 
-def fit(p):
+def fit(p,fps=30):
     hip = (p[:,23]+p[:,24])*.5
     chest = (p[:,11]+p[:,12])*.5
     up = chest-hip
@@ -80,6 +81,10 @@ def fit(p):
                 rest = next((v[1] for v in RIG.values() if v[0]==bone), RIG[bone][-1])
                 direction = parent.inv().apply(p[:,end+i]-p[:,start+i])
                 local[bone] = swing(rest,direction)
+                if name in ("Arm","UpLeg"):
+                    local[bone] = resolve_roll(local[bone],rest,fps)
+                elif name in ("ForeArm","Leg"):
+                    local[bone] = flex_limit(local[bone],155)
                 parent = parent*local[bone]
     return local
 
@@ -117,6 +122,11 @@ def solve(t, p, root, fps, smoothing, in_place, *, combat=False, foot_lock=False
         times, data = t[mask], values[mask]
         y = interp1d(times,data,axis=0,bounds_error=False,
                      fill_value=(data[0],data[-1]))(grid)
+        if fast and len(times)>=3:
+            # Shape-preserving interpolation only inside reliably sampled runs.
+            prev = np.clip(times.searchsorted(grid)-1,0,len(times)-2)
+            usable = (grid>=times[0]) & (grid<=times[-1]) & (np.diff(times)[prev]<=.10)
+            y[usable] = PchipInterpolator(times,data,axis=0)(grid[usable])
         return filter_motion(y,fps,smoothing,fast)
 
     clean = np.zeros((len(grid),33,3))
@@ -134,7 +144,7 @@ def solve(t, p, root, fps, smoothing, in_place, *, combat=False, foot_lock=False
     pos -= pos[0].copy()
     if in_place:
         pos[:,0] = 0
-    local = fit(clean)
+    local = fit(clean,fps)
     points = forward(pos,local)
     floor = np.minimum(points["LeftToeBase"][:,1],points["RightToeBase"][:,1])
     pos[:,1] -= np.percentile(floor,2)
@@ -152,6 +162,7 @@ def solve(t, p, root, fps, smoothing, in_place, *, combat=False, foot_lock=False
                   source_fps=round(1/float(step),2),
                   min_toe_height_m=round(float(np.min(floor)),4),
                   lowest_toe_frame=int(np.argmin(floor))+1)
+    report['speed_events'] = motion_events(points,fps)
     return pos, angles, report
 
 

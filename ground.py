@@ -33,7 +33,7 @@ def solve_leg(rest,shift,rot,side,goal,flat,amount):
     a,b,c = position_chain(rest,shift,rot,side)
     upper,lower,foot = [side+k for k in ("UpLeg","Leg","Foot")]
     u,v = (b-a).length,(c-b).length
-    ray = c.lerp(goal,amount)-a
+    ray = goal-a
     if min(u,v,ray.length)<1e-6:
         raise ValueError("目标腿骨长度或方向无效")
     axis = ray.normalized()
@@ -51,10 +51,11 @@ def solve_leg(rest,shift,rot,side,goal,flat,amount):
         bend = axis.orthogonal().normalized()
     middle = a+axis*along+bend*math.sqrt(max(0,u*u-along*along))
     for key,old,new in ((upper,b-a,middle-a),(lower,c-b,a+axis*d-middle)):
-        rot[key] = old.rotation_difference(new) @ rot[key]
+        desired = old.rotation_difference(new) @ rot[key]
+        rot[key] = desired if amount==1 else rot[key].slerp(desired,amount)
     rot[foot] = rot[foot].slerp(flat,amount)
     if side+"ToeBase" in rot:
-        rot[side+"ToeBase"] = rot[foot].copy()
+        rot[side+"ToeBase"] = rot[side+"ToeBase"].slerp(flat,amount)
 
 
 def correct(rest, shifts, rotations, settings, fps):
@@ -99,6 +100,8 @@ def correct(rest, shifts, rotations, settings, fps):
             drops[i] = min(drops[i],max(-.18*reach,dz)*w)
     drops = smooth_floor(drops,fade)
     for i,drop in enumerate(drops):
+        if not any(i in frames for frames in constraints.values()):
+            continue
         shifts[i].z += float(drop)
         for side in SIDES:
             if i in constraints[side]:

@@ -48,6 +48,9 @@ class Cast:
         self.uncertain = []
 
     def assign(self,t,observations,index):
+        if hasattr(self,"time") and t>self.time:
+            self.cadence = min(getattr(self,"cadence",t-self.time),t-self.time)
+        self.time = t
         chosen = {}
         used = set()
         if self.tracks and observations:
@@ -57,6 +60,11 @@ class Cast:
                 for j,(y,span,shirt) in enumerate(observations):
                     cost[i,j] = (np.linalg.norm(pred-y)/max(size,span,1)
                                  +.35*abs(np.log(span/size))+np.linalg.norm(shirt-color)*1.35)
+            # A long absence cannot be recovered safely by velocity extrapolation.
+            # Leave that slot empty. The solver rejects a continuous half-second gap.
+            for i,(last,*_) in enumerate(self.tracks):
+                if t-last> .50+getattr(self,"cadence",0.)+1e-6:
+                    cost[i,:] = 1e4
             if cost.shape==(2,2) and abs(cost.trace()-np.fliplr(cost).trace())<.15:
                 self.uncertain.append(index)
                 return {}
@@ -65,13 +73,16 @@ class Cast:
                 return {}
             for i,j in zip(*linear_sum_assignment(cost)):
                 if cost[i,j]>1.85:
-                    self.uncertain.append(index)
+                    if not self.uncertain or self.uncertain[-1]!=index:
+                        self.uncertain.append(index)
                     continue
                 last,x,v,_,color = self.tracks[i]
                 y,span,shirt = observations[j]
                 self.tracks[i] = (t,y,.35*v+.65*(y-x)/max(.001,t-last),span,.9*color+.1*shirt)
                 chosen[int(i)] = int(j)
                 used.add(j)
+        if self.uncertain and self.uncertain[-1]==index:
+            return chosen
         for j in sorted(range(len(observations)),key=lambda k:observations[k][0][0]):
             if j not in used and len(self.tracks)<2:
                 y,span,shirt = observations[j]
@@ -104,22 +115,26 @@ def markers(rgb):
     return np.array(result)
 
 
-def prop_track(times, detections, pixels, grid):
+def prop_track(times, detections, pixels, grid, blade=None):
     xy = np.asarray(detections)
     valid = np.isfinite(xy).all(axis=(1,2))
     span = np.linalg.norm(pixels[:,11:13].mean(1)-pixels[:,23:25].mean(1),axis=1)
     distance = np.linalg.norm(pixels[:,15:17]-xy[:,:1],axis=2)/np.maximum(span[:,None],1)
     matches = distance<.42
-    side = int(matches.sum(0).argmax())
+    side = int(blade=="Right") if blade else int(matches.sum(0).argmax())
     direction = xy[:,1]-xy[:,0]
     valid &= matches[:,side] & (np.linalg.norm(direction,axis=1)>12)
     if valid.sum()<2:
-        return dict(valid=0,frames=[],reason="未找到可靠的双色标记，请检查握柄和尖端")
+        return dict(valid=0,frames=[],reason="未找到可靠的直杆方向" if blade else "未找到可靠的双色标记，请检查握柄和尖端")
     ts = times[valid]-times[0]
     angles = np.unwrap(np.arctan2(-direction[valid,1],direction[valid,0]))
     ix = np.searchsorted(ts,grid)
     gap = np.minimum(abs(grid-ts[np.maximum(0,ix-1)]),abs(grid-ts[np.minimum(len(ts)-1,ix)]))
     values = np.interp(grid,ts,angles)
+    if blade:
+        # Never bridge a rejected observation with a made-up angle.
+        midpoints = .5*(times[1:]+times[:-1])-times[0]
+        gap[~valid[np.searchsorted(midpoints,grid)]] = np.inf
     return dict(valid=int(valid.sum()),hand=("LeftHand","RightHand")[side],
                 frames=[round(float(a),6) if d<=.08 else None for a,d in zip(values,gap)],
                 endpoints_px=[v.tolist() if ok else None for v,ok in zip(xy,valid)])

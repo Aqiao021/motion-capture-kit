@@ -1,5 +1,6 @@
 """Opt-in integration check on the TensorFlow.js BlazePose squat test clip."""
 import hashlib
+import json
 import tempfile
 import urllib.request
 from pathlib import Path
@@ -25,6 +26,9 @@ def check():
         folder,report = extract(path,tmp)
         bvh = folder/"motion.bvh"
         rows = np.loadtxt(bvh.read_text().split("Frame Time: ")[1].splitlines()[1:])
+        game = json.loads((folder/"game.json").read_text(encoding="utf8"))
+        assert game["frames"]==390 and game["fps"]==30
+        assert game["contacts"]==report["contacts"]
         assert report["input_frames"] == 65 and rows.shape == (390,66)
         assert np.isfinite(rows).all() and np.ptp(rows[:,1]) > .1
         assert np.max(np.ptp(rows[:,3:],axis=0)) > 20
@@ -62,7 +66,6 @@ def check_pair(path,tmp):
     folder,report = extract(pair,tmp,duo=True,hfov=65)
     other = folder/"actor-2"
     assert len(preview(other/"motion.bvh")["Hips"]) == report["frames"]
-    import json
     right = json.loads((other/"quality.json").read_text())
     assert right["camera_origin"][0]>report["camera_origin"][0]
     assert preview(other/"motion.bvh")["Hips"][0,0] > .4
