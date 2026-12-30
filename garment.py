@@ -23,6 +23,53 @@ def profile_for(arm, objects):
     return None
 
 
+def knit_lining(arm, objects, mapping):
+    """Bridge the pleated model's open armholes and waist with a skinned underlayer."""
+    from math import cos
+    # Rest-space elliptical sections (height, half-width, half-depth, forward offset).
+    sections = [(.734,.128,.076,0),(.765,.132,.080,0),(.802,.128,.083,.006),
+                (.845,.113,.07,.002),(.913,.108,.067,0),(.982,.114,.073,0),
+                (1.033,.119,.069,0),(1.072,.115,.057,0),(1.104,.075,.045,0)]
+    n = 48
+    verts, faces = [], []
+    for j,(z,rx,ry,front) in enumerate(sections):
+        for i in range(n):
+            t = 2*pi*i/n
+            verts.append((rx*cos(t),ry*sin(t)-front,z))
+            if j:
+                a,b = (j-1)*n+i,(j-1)*n+(i+1)%n
+                faces.append((a,b,b+n,a+n))
+    mesh = bpy.data.meshes.new('KnitLining')
+    mesh.from_pydata(verts,[],faces)
+    mesh.update()
+    obj = bpy.data.objects.new('KnitLining',mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    objects.add(obj)
+    obj.parent = arm
+    obj.matrix_parent_inverse = arm.matrix_world.inverted()
+    obj.modifiers.new('Skin','ARMATURE').object = arm
+    for color in [(.018,.015,.027,1),(.245,.15,.19,1)]:
+        mat = bpy.data.materials.new('Lining')
+        mat.use_nodes = True
+        shader = next(n for n in mat.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
+        shader.inputs['Base Color'].default_value = color
+        shader.inputs['Roughness'].default_value = .86
+        mat.diffuse_color = color
+        mesh.materials.append(mat)
+    for p in mesh.polygons:
+        p.use_smooth = True
+        p.material_index = int(p.index>=3*n)
+    for k in ('Hips','Spine','Chest'):
+        g = obj.vertex_groups.new(name=mapping[k])
+        for i,(x,y,z) in enumerate(verts):
+            low = 1-ramp((z-.80)/.14)
+            high = ramp((z-.94)/.145)
+            weight = {'Hips':low,'Spine':1-low-high,'Chest':high}[k]
+            if weight>0:
+                g.add([i],weight,'REPLACE')
+
+
+
 def bake_clothing(arm, objects, mapping, fps, fabric="auto", dynamic=False):
     profile = profile_for(arm, objects)
     if not profile:
@@ -101,7 +148,8 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto", dynamic=False):
                 span = (c-a).length*.37
                 def sleeve(x,y,z,index):
                     w = ramp(.5+(Vector((x,y,z))-b).dot(axis)/(2*span))
-                    return {upper:1-w,lower:w}
+                    cap = ramp((z-.968)/.13)*ramp((.24-abs(x))/.095)*.82
+                    return {upper:(1-w)*(1-cap),lower:w*(1-cap),mapping[side+'Shoulder']:cap}
                 apply_weights(bpy.data.objects['Sleeve.'+suffix],sleeve)
         def pleat(x,y,z,i):
             w = .5+(ramp(.5+x/.276)-.5)*(.62+.38*ramp((.794-z)/.062))
@@ -127,6 +175,8 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto", dynamic=False):
             apply_weights(bpy.data.objects[key],lambda *args:{'DrapeL8':1.})
         def knit(x,y,z,i):
             w = ramp((.903-z)/.11)*ramp((.048-y)/.137)
+            if dynamic:
+                w = max(w, ramp((.862-z)/.085)*.43*ramp((.105-y)/.115))
             return {'Knit':w} if w>.001 else None
         apply_weights(bpy.data.objects['Pullover'],knit)
     else:
@@ -246,6 +296,11 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto", dynamic=False):
                     knee = left if sign>0 else right
                     ripple = spring.lag(suffix+str(i),knee,2.15+.85*f,.38)
                     swing = a+.12*ripple*(1-.7*f)
+                    if dynamic:
+                        # Allow the back panels to yield to a trailing thigh.
+                        retreat = max(0.,-knee)*ramp((4-i)/4)
+                        swing -= .96*retreat
+                        swing += .15*ramp((knee-1.)/.6)*f
                     cloth = hips@pivot(center,Quaternion((1,0,0),-swing),offset)
                     if dynamic:
                         shift = driver.offset(2,i,0 if sign>0 else 1)
@@ -254,7 +309,8 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto", dynamic=False):
                         tilt = Quaternion((0,1,0),-local_shift.x*3.5)@Quaternion((1,0,0),local_shift.y*2.4)
                         cloth = cloth@pivot(center,tilt)
                     place('Drape'+suffix+str(i),cloth)
-            place('Knit',hips@Matrix.Translation((0,-.05*sin(angle),.059*sin(angle))))
+            lift = .034*ramp((max(left,right)-.98)/.4) if dynamic else 0.
+            place('Knit',hips@Matrix.Translation((0,-.05*sin(angle),.059*sin(angle)+lift)))
         else:
             # The back hem must trail behind the hips as the available height falls.
             a = angle*.85
@@ -303,6 +359,8 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto", dynamic=False):
     simulation = None
     if dynamic:
         from clearance import fit_clearance
+        if profile=='pleated':
+            knit_lining(arm,objects,mapping)
         simulation = driver.stats()
         simulation["hair_clearance_mm"] = fit_clearance(arm,profile,fps)
     return {'simulation':simulation,'status':'baked','profile':profile,'controls':list(bones),'fabric':fabric}

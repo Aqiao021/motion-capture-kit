@@ -143,3 +143,18 @@ quality.json 中 identity_uncertain 和 camera.rejected 使用从 1 开始的源
 - 设计对照包括 [GVHMR](https://github.com/zju3dv/GVHMR)、[WHAM](https://github.com/yohanshin/WHAM) 和 [ByteTrack](https://github.com/FoundationVision/ByteTrack)。本项目未集成这些项目的代码和权重，采用独立实现的固定机位拟合与短时双人匹配。
 - 视频读帧使用 [PyAV](https://github.com/PyAV-Org/PyAV)，数值运算使用 NumPy 和 SciPy。Blender 通过独立后台进程导入并烘焙。发布二进制安装包前需另行核对所带第三方组件和模型条款。
 - 回归样片取自 [TensorFlow.js 模型测试数据](https://github.com/tensorflow/tfjs-models/tree/c731b9ebbd6f4c9e8bf99b0df76bbdbf9c25b07f/pose-detection/test_data)。[上游测试](https://github.com/tensorflow/tfjs-models/blob/c731b9ebbd6f4c9e8bf99b0df76bbdbf9c25b07f/pose-detection/src/blazepose_tfjs/blazepose_test.ts) 标注了 [原视频](https://www.pexels.com/video/woman-doing-squats-4838220/)。仅作测试，仓库不包含视频。
+
+## 六击连招与骨架预览
+
+用原创单人编排检查步法、躯干转动和衣物跟随。运行以下命令前，把最后的模型路径换成自己的已绑定人形角色，并使用尚未创建的输出目录。
+
+```powershell
+python checks/combo.py output/combo
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python blender_export.py -- output/combo/motion.bvh 30 hero.glb
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/combo_preview.py -- output/combo 1
+blender -b --factory-startup --disable-autoexec output/combo/character.blend --python-exit-code 1 --python checks/sole.py
+```
+
+动作长 193 帧，30 fps，包含根位移和 9 段足部接触。左右手各 15 根指骨按出招收紧，目标角色缺少的指骨不会自动补齐。预览从导出的 GLB 读取骨架，右侧用 21 个主关节显示姿态，青色为角色左侧，橙色为右侧。最后一个参数为渲染步长，逐帧图片保存在 `rig/`。
+
+`game.json` 的 events 按从 1 开始的帧号标出刺拳、直拳、摆拳、前踢、侧步刺拳和上勾拳的出招峰值（21、33、75、110、144、163）。这些标记可用于调整游戏判定窗口，未模拟对手命中或受力。该动作使用关键姿势和双段腿部逆运动学生成，不衡量真人视频识别精度。更换模型后需重新检查脚底和衣物，未知服饰会标记为 unverified。
