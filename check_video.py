@@ -65,6 +65,7 @@ def check_pair(path,tmp):
     import json
     right = json.loads((other/"quality.json").read_text())
     assert right["camera_origin"][0]>report["camera_origin"][0]
+    assert preview(other/"motion.bvh")["Hips"][0,0] > .4
     print("PASS: paired fixture",report["frames"],report["camera"],right["camera"])
 
 

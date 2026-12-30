@@ -74,11 +74,11 @@ def frames(path,limit=960):
             yield t-origin,np.ascontiguousarray(rgb)
 
 
-def hand_detector(mp):
+def hand_detector(mp,count=2):
     vision = mp.tasks.vision
     return vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_buffer=model_bytes(HERE/"hand_landmarker.task")),
-        running_mode=vision.RunningMode.VIDEO,num_hands=2))
+        running_mode=vision.RunningMode.VIDEO,num_hands=count))
 
 
 def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=False):
@@ -92,7 +92,7 @@ def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=Fa
     last_ms = -1
     with ExitStack() as stack:
         detector = stack.enter_context(vision.PoseLandmarker.create_from_options(options))
-        tracker = stack.enter_context(hand_detector(mp)) if fingers else None
+        tracker = stack.enter_context(hand_detector(mp,4 if duo else 2)) if fingers else None
         for i,(time,rgb) in enumerate(frames(video,1440 if fingers or combat else 960)):
             last_ms = max(last_ms+1,round(time*1000))
             frame = mp.Image(image_format=mp.ImageFormat.SRGB,data=rgb)
@@ -116,9 +116,15 @@ def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=Fa
                 marks.append(markers(rgb))
             results = tracker.detect_for_video(frame,last_ms) if tracker else None
             record = {}
+            if tracker and duo and chosen:
+                from fingers import assign_cast
+                assignments = assign_cast(results,{k:detections[j][1] for k,j in chosen.items()},*size)
+
             for actor,j in chosen.items():
                 world,xy = detections[j]
-                hand = associate(results,xy,*size) if tracker else np.empty(0)
+                hand = associate(results,xy,*size) if tracker and not duo else np.empty(0)
+                if tracker and duo:
+                    hand = assignments[actor]
                 record[actor] = (world,xy,hand)
             records.append(record)
             if i%10==0:
@@ -154,6 +160,8 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
             model=HERE/"pose_landmarker_full.task", progress=print, *,
             foot_lock=True, combat=False, fingers=False, target=None,
             duo=False, hfov=None, prop=False, complete=False):
+    if complete and not target:
+        raise ValueError("补辅助骨需要指定目标角色")
     if target and (not blender or not Path(target).is_file() or Path(target).suffix.lower() not in (".glb",".fbx")):
         raise ValueError("重定向需要 Blender 和已绑定的 GLB 或 FBX 文件")
     video = Path(video).resolve(strict=True)
@@ -180,6 +188,17 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
         if prop:
             report["prop"] = prop_track(raw[0],marks,raw[2],np.arange(len(pos))/fps)
         prepared.append((raw,pos,angles,report))
+    if duo and hfov is not None:
+        offset = np.subtract(prepared[1][3]["camera_origin"],prepared[0][3]["camera_origin"])
+        offset[1] = 0
+        prepared[1][1][:] += offset
+        prepared[1][3]["stage_offset"] = offset.tolist()
+    if duo and prop:
+        scores = [v[3]["prop"]["valid"] for v in prepared]
+        if min(scores)>0:
+            for v,score in zip(prepared,scores):
+                if score<=min(scores):
+                    v[3]["prop"] = dict(valid=0,frames=[],reason="道具归属不明确或已分配给另一人")
     folder = Path(output).resolve()/datetime.now().strftime("take-%Y%m%d-%H%M%S-%f")
     for i,values in enumerate(prepared):
         dest = folder if not i else folder/"actor-2"

@@ -37,6 +37,19 @@ class Tracking(unittest.TestCase):
         self.assertFalse(cast.assign(.1,same,2))
         self.assertEqual(cast.uncertain,[2])
 
+    def test_no_hand_duplication(self):
+        from types import SimpleNamespace as Obj
+        from fingers import assign_cast
+        point = Obj(x=.5,y=.5,z=0)
+        result = Obj(hand_landmarks=[[point]],hand_world_landmarks=[[point]*21])
+        xy = np.zeros((33,2))
+        xy[15] = 50
+        people = {0:xy,1:xy.copy()}
+        self.assertTrue(all(np.isnan(a).all() for a in assign_cast(result,people,100,100).values()))
+        people[1][15] = 60
+        hands = assign_cast(result,people,100,100)
+        self.assertTrue(np.isfinite(hands[0][0]).all() and np.isnan(hands[1]).all())
+
     def test_marked_prop(self):
         rgb = np.zeros((200,300,3),np.uint8)
         rgb[110:120,40:50] = [0,240,230]

@@ -52,6 +52,25 @@ def associate(result, xy, width, height):
     return hands
 
 
+def assign_cast(result,people,width,height):
+    from scipy.optimize import linear_sum_assignment
+    out = {k:np.full((2,21,3),np.nan) for k in people}
+    detected = [[h[0].x*width,h[0].y*height] for h in result.hand_landmarks]
+    if not detected:
+        return out
+    labels = [(k,i) for k in people for i in (0,1)]
+    wrists = np.array([people[k][15+i] for k,i in labels])
+    cost = np.linalg.norm(wrists[:,None]-np.asarray(detected)[None,:,:],axis=2)
+    cost = np.nan_to_num(cost,nan=1e6)
+    for row,col in zip(*linear_sum_assignment(cost)):
+        actor,side = labels[row]
+        alternatives = np.delete(cost[:,col],row)
+        if cost[row,col]>.105*max(width,height) or alternatives.min()-cost[row,col]<.01*max(width,height):
+            continue
+        out[actor][side] = [[p.x,-p.y,-p.z] for p in result.hand_world_landmarks[col]]
+    return out
+
+
 def attach(t,hands,body,fps):
     """Bridge short gaps; fade longer gaps towards the untracked rest hand."""
     from scipy.interpolate import interp1d
