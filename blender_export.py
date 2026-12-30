@@ -1,6 +1,9 @@
 """Run in a factory-startup background Blender process only."""
 from pathlib import Path
 import sys
+import json
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from helpers import prop_control
 
 import bpy
 
@@ -28,6 +31,11 @@ rig.data.display_type = "STICK"
 rig.show_in_front = True
 action.name = "Capture"
 scene.frame_set(1)
+quality = path.parent/"quality.json"
+control = None
+if quality.exists():
+    prop = json.loads(quality.read_text(encoding="utf8")).get("prop",{})
+    control = prop_control(rig,{b.name:b.name for b in rig.pose.bones},prop)
 bpy.ops.wm.save_as_mainfile(filepath=str(path.with_suffix(".blend")))
 bpy.ops.export_scene.fbx(filepath=str(path.with_suffix(".fbx")),object_types={"ARMATURE"},
                          add_leaf_bones=False,bake_anim=True,bake_anim_use_all_actions=False,
@@ -38,6 +46,7 @@ for ext in (".fbx",".blend"):
         raise RuntimeError("导出异常 "+ext)
 print("Verified",len(rig.pose.bones),"bones",frames,"frames")
 if target:
-    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    if control:
+        bpy.data.objects.remove(control,do_unlink=True)
     from retarget import bake
     bake(rig,target[0],path.parent,frames,int(fps))

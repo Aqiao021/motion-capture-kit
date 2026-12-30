@@ -40,6 +40,32 @@ def check():
         assert quick["contacts"] and sum(c["after_mm"] for c in quick["contacts"]) < sum(
             c["before_mm"] for c in quick["contacts"])
         print("PASS: combined",quick["bones"],quick["hand_frames"],quick["contacts"])
+        check_pair(path,tmp)
+
+
+def check_pair(path,tmp):
+    import av
+    from capture import frames
+    pair = Path(tmp)/"duet.mp4"
+    with av.open(str(pair),"w") as dst:
+        stream = dst.add_stream("mpeg4",rate=5)
+        stream.width,stream.height = 1080,960
+        stream.pix_fmt = "yuv420p"
+        for i,(_,rgb) in enumerate(frames(path)):
+            if i>=15:
+                break
+            joined = np.concatenate([rgb,rgb[:,::-1]],axis=1)
+            for packet in stream.encode(av.VideoFrame.from_ndarray(joined,format="rgb24")):
+                dst.mux(packet)
+        for packet in stream.encode():
+            dst.mux(packet)
+    folder,report = extract(pair,tmp,duo=True,hfov=65)
+    other = folder/"actor-2"
+    assert len(preview(other/"motion.bvh")["Hips"]) == report["frames"]
+    import json
+    right = json.loads((other/"quality.json").read_text())
+    assert right["camera_origin"][0]>report["camera_origin"][0]
+    print("PASS: paired fixture",report["frames"],report["camera"],right["camera"])
 
 
 def check_hand():

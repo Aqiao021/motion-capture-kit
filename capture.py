@@ -1,4 +1,4 @@
-"""Single-person video -> editable BVH. No source media leaves this machine."""
+"""One or two person video -> editable BVH. No source media leaves this machine."""
 import argparse
 from contextlib import ExitStack
 from io import BytesIO
@@ -13,6 +13,7 @@ import zipfile
 import av
 import numpy as np
 
+from tracking import Cast, torso, markers, perspective, prop_track
 from skeleton import CORE, RIG, solve, write_bvh
 from fingers import associate, attach, EXTENDED
 
@@ -80,15 +81,15 @@ def hand_detector(mp):
         running_mode=vision.RunningMode.VIDEO,num_hands=2))
 
 
-def estimate(video,model,progress,fingers=False,combat=False):
+def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=False):
     import mediapipe as mp
     vision = mp.tasks.vision
     options = vision.PoseLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_buffer=model_bytes(model)),
-        running_mode=vision.RunningMode.VIDEO, num_poses=1)
-    times, points, pixels = [], [], []
+        running_mode=vision.RunningMode.VIDEO, num_poses=2 if duo else 1)
+    times, records, marks = [], [], []
+    cast = Cast()
     last_ms = -1
-    hands = []
     with ExitStack() as stack:
         detector = stack.enter_context(vision.PoseLandmarker.create_from_options(options))
         tracker = stack.enter_context(hand_detector(mp)) if fingers else None
@@ -96,24 +97,40 @@ def estimate(video,model,progress,fingers=False,combat=False):
             last_ms = max(last_ms+1,round(time*1000))
             frame = mp.Image(image_format=mp.ImageFormat.SRGB,data=rgb)
             result = detector.detect_for_video(frame,last_ms)
-            world = np.full((33,3),np.nan)
-            xy = np.full((33,2),np.nan)
-            if result.pose_world_landmarks and result.pose_landmarks:
-                for j,(w,k) in enumerate(zip(result.pose_world_landmarks[0],result.pose_landmarks[0])):
+            detections = []
+            for coords,landmarks in zip(result.pose_world_landmarks,result.pose_landmarks):
+                world = np.full((33,3),np.nan)
+                xy = np.full((33,2),np.nan)
+                for j,(w,k) in enumerate(zip(coords,landmarks)):
                     confidence = min(a for a in [k.visibility,k.presence,1] if a is not None)
                     if confidence >= (.4 if j in CORE else .20):
                         world[j] = [w.x,w.y,w.z]
                         xy[j] = [k.x*rgb.shape[1],k.y*rgb.shape[0]]
-            if tracker:
-                hands.append(associate(tracker.detect_for_video(frame,last_ms),xy,rgb.shape[1],rgb.shape[0]))
+                if np.isfinite(xy[CORE]).all():
+                    detections.append((world,xy))
+            chosen = cast.assign(time,[torso(xy,rgb) for _,xy in detections],i+1) if duo else (
+                {0:0} if detections else {})
             times.append(time)
-            points.append(world)
-            pixels.append(xy)
+            size = (rgb.shape[1],rgb.shape[0])
+            if prop:
+                marks.append(markers(rgb))
+            results = tracker.detect_for_video(frame,last_ms) if tracker else None
+            record = {}
+            for actor,j in chosen.items():
+                world,xy = detections[j]
+                hand = associate(results,xy,*size) if tracker else np.empty(0)
+                record[actor] = (world,xy,hand)
+            records.append(record)
             if i%10==0:
                 progress(f"已识别至 {time:.1f} 秒 · 第 {i+1} 帧")
     if len(times)<2:
         raise ValueError("视频过短或无法读取")
-    return np.array(times), np.array(points), np.array(pixels), np.array(hands)
+    tracks = []
+    for actor in range(2 if duo else 1):
+        missing = (np.full((33,3),np.nan),np.full((33,2),np.nan),
+                   np.full((2,21,3),np.nan) if fingers else np.empty(0))
+        tracks.append((np.array(times),*(np.array(x) for x in zip(*(r.get(actor,missing) for r in records)))))
+    return tracks,size,marks,cast.uncertain
 
 
 def convert(times, world, pixels, fps, smooth, in_place, **options):
@@ -135,15 +152,42 @@ def convert(times, world, pixels, fps, smooth, in_place, **options):
 
 def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
             model=HERE/"pose_landmarker_full.task", progress=print, *,
-            foot_lock=True, combat=False, fingers=False, target=None):
+            foot_lock=True, combat=False, fingers=False, target=None,
+            duo=False, hfov=None, prop=False, complete=False):
     if target and (not blender or not Path(target).is_file() or Path(target).suffix.lower() not in (".glb",".fbx")):
         raise ValueError("重定向需要 Blender 和已绑定的 GLB 或 FBX 文件")
     video = Path(video).resolve(strict=True)
     if video.suffix.lower() not in {".mp4",".mov",".m4v",".mkv",".avi",".webm"}:
         raise ValueError("请选择 MP4、MOV、M4V、MKV、AVI 或 WebM")
     progress("准备模型，首次运行需要联网下载")
-    raw = estimate(video,model,progress,fingers,combat)
-    pos,angles,report = convert(*raw[:3],fps,smooth,not travel,combat=combat,foot_lock=foot_lock)
+    tracks,size,marks,uncertain = estimate(video,model,progress,fingers,combat,duo,prop)
+    prepared = []
+    for i,raw in enumerate(tracks):
+        try:
+            if hfov is not None:
+                root,diagnostics = perspective(raw[1],raw[2],size,hfov)
+                pos,angles,report = solve(raw[0],raw[1]*[1,-1,-1],root,fps,smooth,False,
+                                          combat=combat,foot_lock=foot_lock)
+                report["camera"] = diagnostics
+                report["camera_origin"] = root[np.isfinite(root).all(1)][0].tolist()
+            else:
+                pos,angles,report = convert(*raw[:3],fps,smooth,not travel,combat=combat,foot_lock=foot_lock)
+        except ValueError as error:
+            raise ValueError(f"人物 {i+1} 跟踪失败，请裁剪到全员在场的片段。{error}") from error
+        report["identity_uncertain"] = uncertain
+        report["actor"] = i+1
+        report["complete_rig"] = bool(complete)
+        if prop:
+            report["prop"] = prop_track(raw[0],marks,raw[2],np.arange(len(pos))/fps)
+        prepared.append((raw,pos,angles,report))
+    folder = Path(output).resolve()/datetime.now().strftime("take-%Y%m%d-%H%M%S-%f")
+    for i,values in enumerate(prepared):
+        dest = folder if not i else folder/"actor-2"
+        export_take(dest,*values,fps,fingers,blender,target,progress)
+    return folder,prepared[0][3]
+
+
+def export_take(folder,raw,pos,angles,report,fps,fingers,blender,target,progress):
     rig = RIG
     if fingers:
         detailed,counts = attach(raw[0],raw[3],angles,fps)
@@ -151,7 +195,6 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
         if max(counts.values())>=2:
             rig,angles = EXTENDED,detailed
     report["bones"] = len(rig)
-    folder = Path(output).resolve()/datetime.now().strftime("take-%Y%m%d-%H%M%S-%f")
     folder.mkdir(parents=True)
     bvh = folder/"motion.bvh"
     write_bvh(bvh,pos,angles,fps,rig)
@@ -182,4 +225,8 @@ if __name__ == "__main__":
     parser.add_argument("--fingers",action="store_true",help="跟踪手指")
     parser.add_argument("--combat",action="store_true",help="快速挥击自适应平滑")
     parser.add_argument("--no-foot-lock",dest="foot_lock",action="store_false")
+    parser.add_argument("--duo",action="store_true",help="双人分别输出")
+    parser.add_argument("--hfov",type=float,help="固定机位水平视场角，单位度")
+    parser.add_argument("--prop",action="store_true",help="追踪青色握柄和洋红尖端")
+    parser.add_argument("--complete",action="store_true",help="为角色补充缺失的辅助骨")
     extract(**vars(parser.parse_args()))

@@ -128,7 +128,9 @@ def solve(t, p, root, fps, smoothing, in_place, *, combat=False, foot_lock=False
         clean[:,j] = sample(p[:,j],mask,combat)
         if not mask.all():
             repaired[str(j)] = (np.flatnonzero(~mask)+1).tolist()
-    pos = np.column_stack([sample(root,good),np.zeros(len(grid))])
+    pos = sample(root,good)
+    if pos.shape[1]==2:
+        pos = np.column_stack([pos,np.zeros(len(grid))])
     pos -= pos[0].copy()
     if in_place:
         pos[:,0] = 0

@@ -44,6 +44,15 @@ def bake(source, file, folder, count, fps):
     scene.frame_start,scene.frame_end = 1,count
     scene.frame_set(1)
     mapping = match(names,[b.name for b in target.pose.bones])
+    from helpers import complete_rig,prop_control
+    quality = folder/"quality.json"
+    settings = json.loads(quality.read_text(encoding="utf8")) if quality.exists() else {}
+    generated = []
+    if settings.get("complete_rig") and REQUIRED.issubset(mapping):
+        from rigmap import LIMB
+        all_names = names+[s+k for s in ("Left","Right") for k in LIMB if s+k not in names]
+        generated = complete_rig(target,match(all_names,[b.name for b in target.pose.bones]))
+        mapping = match(names,[b.name for b in target.pose.bones])
     missing = sorted(REQUIRED-set(mapping))
     invalid = []
     inverse = {v:k for k,v in mapping.items()}
@@ -53,7 +62,7 @@ def bake(source, file, folder, count, fps):
         actual = next((inverse[b.name] for b in target.data.bones[v].parent_recursive if b.name in inverse),None)
         if expected!=actual:
             invalid.append([k,expected,actual])
-    report = dict(matched=mapping, missing_required=missing, hierarchy_errors=invalid,
+    report = dict(added_unweighted=generated,matched=mapping, missing_required=missing, hierarchy_errors=invalid,
                   omitted=sorted(set(names)-set(mapping)))
     (folder/"mapping.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
     if missing or invalid:
@@ -112,6 +121,7 @@ def bake(source, file, folder, count, fps):
     scene.frame_set(1)
     bpy.context.view_layer.objects.active = target
     target.select_set(True)
+    prop_control(target,mapping,settings.get("prop",{}),ratio)
     bpy.ops.wm.save_as_mainfile(filepath=str(folder/"character.blend"))
     bpy.ops.export_scene.fbx(filepath=str(folder/"character.fbx"),object_types={"ARMATURE","MESH"},
                             add_leaf_bones=False,bake_anim=True,bake_anim_use_all_actions=False,
