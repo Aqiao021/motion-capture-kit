@@ -59,6 +59,7 @@ class Studio:
         self.lock = tk.BooleanVar(value=True)
         self.planted = tk.BooleanVar()
         self.skin = tk.BooleanVar()
+        self.drape = tk.BooleanVar()
         self.output = tk.StringVar(value=str(HERE/"output"))
         self.fps = tk.IntVar(value=30)
         self.smooth = tk.DoubleVar(value=1)
@@ -108,6 +109,7 @@ class Studio:
         ttk.Label(blade,text="无标直杆 · 第一人").pack(side="left")
         ttk.Combobox(blade,textvariable=self.blade,width=6,state="readonly",
                      values=("关闭","左手","右手")).pack(side="left",padx=8)
+        ttk.Checkbutton(blade,text="深蹲衣摆（含定桩）",variable=self.drape).pack(side="left")
         cam = ttk.Frame(left)
         cam.pack(fill="x")
         ttk.Checkbutton(cam,text="固定机位三维位移 · 水平视角°",variable=self.depth).pack(side="left")
@@ -211,7 +213,7 @@ class Studio:
         self.inspect.configure(state="disabled")
         self.other = None
         options["blade"] = {"左手":"Left","右手":"Right"}.get(self.blade.get())
-        options.update(finger_skin=self.skin.get(),planted=self.planted.get(),duo=self.duo.get(),prop=self.prop.get(),complete=self.complete.get())
+        options.update(drape=self.drape.get(),finger_skin=self.skin.get(),planted=self.planted.get(),duo=self.duo.get(),prop=self.prop.get(),complete=self.complete.get())
         self.busy = True
         if self.playing:
             self.toggle()
@@ -301,6 +303,12 @@ class Studio:
                     msg += "（不足，已保留身体）"
             if (self.folder/"character.blend").is_file():
                 msg += "\n已输出角色 BLEND、FBX 和 GLB"
+            if report.get("drape"):
+                info = json.loads((self.folder/"mapping.json").read_text(encoding="utf8"))
+                if info.get("garment",{}).get("status")=="baked":
+                    msg += "\n已烘焙衣摆和手臂避让"
+                else:
+                    msg += "\n未适配此版型，已保留普通定桩动作"
             if report.get("combat") and report["source_fps"]<30:
                 msg += "\n原片不足 30 fps，快速挥击建议用 60 fps 拍摄。"
             if self.other:

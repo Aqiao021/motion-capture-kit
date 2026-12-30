@@ -166,7 +166,11 @@ def convert(times, world, pixels, fps, smooth, in_place, **options):
 def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
             model=HERE/"pose_landmarker_full.task", progress=print, *,
             foot_lock=True, combat=False, fingers=False, target=None,
-            duo=False, hfov=None, prop=False, complete=False, planted=False, finger_skin=False, blade=None):
+            duo=False, hfov=None, prop=False, complete=False, planted=False, finger_skin=False, blade=None, drape=False):
+    if drape:
+        if not target or not foot_lock or blade or prop or combat:
+            raise ValueError("深蹲衣摆仅用于已适配的空手角色，请开启防滑并关闭道具和打斗")
+        planted = True
     if blade and (prop or blade not in ("Left","Right")):
         raise ValueError("无标直杆请选择左手或右手，且不要同时启用双色道具")
     if finger_skin:
@@ -199,6 +203,7 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
         report["actor"] = i+1
         report["finger_skin"] = bool(finger_skin)
         report["planted"] = bool(planted)
+        report["drape"] = bool(drape)
         report["complete_rig"] = bool(complete)
         if prop or (blade and i==0):
             report["prop"] = prop_track(raw[0],marks,raw[2],np.arange(len(pos))/fps,blade)
@@ -268,6 +273,7 @@ if __name__ == "__main__":
     parser.add_argument("--blade",choices=["Left","Right"],help="第一人持直杆道具的手，无色标实验模式")
     parser.add_argument("--prop",action="store_true",help="追踪青色握柄和洋红尖端")
     parser.add_argument("--complete",action="store_true",help="为角色补充缺失的辅助骨")
+    parser.add_argument("--drape",action="store_true",help="指定版型的空手深蹲衣物修正，含定桩及手臂避让")
     parser.add_argument("--planted",action="store_true",help="整个片段双脚都不移动，仅用于站桩和深蹲")
     parser.add_argument("--finger-skin",action="store_true",help="在目标副本中试配指骨蒙皮，自动启用补骨和手指追踪")
     extract(**vars(parser.parse_args()))

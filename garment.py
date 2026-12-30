@@ -1,0 +1,266 @@
+"""Optional Blender bake for two supported flat-ground costumes. All units in metres."""
+from math import atan2, pi, sin
+from mathutils import Vector, Matrix, Quaternion
+import bpy
+
+
+def ramp(x):
+    x = min(1., max(0., x))
+    return x*x*(3-2*x)
+
+
+class Springs:
+    """Implicit damped springs, clocked at the animation frame rate."""
+    def __init__(self, fps):
+        self.dt = 1/fps
+        self.states = {}
+
+    def follow(self, key, target, frequency, damping=.6):
+        x, v = self.states.get(key, (target, target*0))
+        dt = self.dt
+        w = 2*pi*frequency
+        v = (v+dt*w*w*(target-x))/(1+2*damping*w*dt+w*w*dt*dt)
+        x = x+v*dt
+        self.states[key] = x, v
+        return x
+
+
+def profile_for(arm, objects):
+    counts = {o.name:len(o.data.vertices) for o in objects if o.type=='MESH'}
+    if all(counts.get(k)==n for k,n in [('Pleats',8210),('Leg.L',4577),('Leg.R',3944),
+                                       ('Pullover',9420),('Little ghost',1864),('Ghost',485)]):
+        if all(k in arm.data.bones for k in ('SkirtFront.L','SkirtFront.R','UpperLeg.L','UpperLeg.R')):
+            return 'pleated'
+    if counts.get('Fighter')==125057 and all(k in arm.data.bones for k in ('Coat','Elbow_L','Elbow_R','Hair')):
+        mesh = bpy.data.objects['Fighter']
+        if [s.name for s in mesh.material_slots]==['Part_%02d'%i for i in range(23)]:
+            return 'robe'
+    return None
+
+
+def bake_clothing(arm, objects, mapping, fps):
+    profile = profile_for(arm, objects)
+    if not profile:
+        return {'status':'unsupported'}
+    scene = bpy.context.scene
+    scene.frame_set(scene.frame_start)
+    world = arm.matrix_world.copy()
+    inv = world.inverted()
+    hip = mapping['Hips']
+    bones = {}
+    def control(name, parent, point):
+        bones[name] = (parent, Vector(point))
+
+    if profile=='pleated':
+        for i in range(9):
+            for suffix in 'LR':
+                control('Drape'+suffix+str(i),hip,(0,.12-.03*i,.795))
+        control('Knit',hip,(0,-.12,.8))
+    else:
+        for i in range(4):
+            control('Train'+str(i),hip,(0,.04,.51-.14*i))
+        control('Apron',hip,(0,-.10,.53))
+        control('Tassel',hip,(0,-.11,.40))
+        for side,sign in [('Left',1),('Right',-1)]:
+            for i in range(2):
+                control(side+'Silk'+str(i),mapping[side+'ForeArm'],(sign*.176,-.05,.51-.10*i))
+    bpy.ops.object.select_all(action='DESELECT')
+    arm.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode='EDIT')
+    try:
+        for name,(parent,point) in bones.items():
+            b = arm.data.edit_bones.new(name)
+            b.head = inv@point
+            b.tail = inv@(point+Vector((0,0,-.025)))
+            b.parent = arm.data.edit_bones[parent]
+    finally:
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+    def apply_weights(o, weights):
+        groups = {}
+        transform = o.matrix_world
+        for vertex in o.data.vertices:
+            x,y,z = transform@vertex.co
+            data = weights(x,y,z,vertex.index)
+            if not data:
+                continue
+            residual = max(0.,1-sum(data.values()))
+            if residual>1e-5:
+                for g in vertex.groups:
+                    data[o.vertex_groups[g.group].name] = g.weight*residual
+            for idx in [g.group for g in vertex.groups]:
+                o.vertex_groups[idx].remove([vertex.index])
+            keep = sorted(((w,n) for n,w in data.items() if w>1e-5),reverse=True)[:4]
+            total = sum(w for w,_ in keep)
+            for w,name in keep:
+                if name not in groups:
+                    groups[name] = o.vertex_groups.get(name) or o.vertex_groups.new(name=name)
+                groups[name].add([vertex.index],w/total,'REPLACE')
+
+    def band(prefix,t,n):
+        t = min(n-1., max(0.,t))
+        i = min(n-2,int(t))
+        return {prefix+str(i):1-(t-i),prefix+str(i+1):t-i}
+
+    if profile=='pleated':
+        def pleat(x,y,z,i):
+            w = .5+(ramp(.5+x/.276)-.5)*(.62+.38*ramp((.794-z)/.062))
+            return {k:v*t for suffix,t in [('L',w),('R',1-w)]
+                    for k,v in band('Drape'+suffix,(.12-y)/.03,9).items()}
+        # Tailor the hidden waist seam, tapering the adjustment to zero on exposed legs.
+        for key in ('Leg.L','Leg.R','Pullover'):
+            o = bpy.data.objects[key]
+            inverse = o.matrix_world.inverted()
+            for v in o.data.vertices:
+                p = o.matrix_world@v.co
+                if key=='Pullover':
+                    w = ramp((.875-p.z)/.084)
+                    p.x *= 1+.127*w
+                    p.y *= 1+.14*w
+                else:
+                    w = ramp((p.z-.668)/.087)
+                    p.x *= 1-.165*w
+                    p.y *= 1-.145*w
+                v.co = inverse@p
+        apply_weights(bpy.data.objects['Pleats'],pleat)
+        for key in ('Ghost','Little ghost'):
+            apply_weights(bpy.data.objects[key],lambda *args:{'DrapeL8':1.})
+        def knit(x,y,z,i):
+            w = ramp((.903-z)/.11)*ramp((.048-y)/.137)
+            return {'Knit':w} if w>.001 else None
+        apply_weights(bpy.data.objects['Pullover'],knit)
+    else:
+        obj = bpy.data.objects['Fighter']
+        mat = {i:p.material_index for p in obj.data.polygons for i in p.vertices}
+        def robe(x,y,z,i):
+            part = mat.get(i)
+            if part in (1,8) and z<.565:
+                front = 1. if part==8 else ramp((-.021-y)/.043)
+                data = band('Train',(.495-z)/.143,4)
+                bow = ramp((.443-z)/.105) if part==8 else 0
+                w = ramp((.565-z)/.068)
+                return {**{k:v*(1-front)*w for k,v in data.items()},
+                        'Apron':front*(1-bow)*w,'Tassel':front*bow*w}
+            if part in (2,3,4,5,19,20,21,22) and z<.54:
+                side = 'Left' if x>0 else 'Right'
+                w = ramp((.54-z-.5*max(0,abs(x)-.196))/.117)
+                bottom = ramp((.451-z)/.13)
+                return {side+'Silk0':w*(1-bottom),side+'Silk1':w*bottom} if w>.001 else None
+        inverse = obj.matrix_world.inverted()
+        for v in obj.data.vertices:
+            if mat.get(v.index) in (7,12):
+                p = obj.matrix_world@v.co
+                w = ramp((p.z-.396)/.12)
+                p.x *= 1-.15*w
+                p.y = -.033+(p.y+.033)*(1-.25*w)
+                v.co = inverse@p
+        apply_weights(obj,robe)
+        hem = [obj.matrix_world@v.co for v in obj.data.vertices if mat.get(v.index)==1 and
+               (obj.matrix_world@v.co).z<.068]
+
+    rest = {b.name:world@b.matrix_local for b in arm.data.bones}
+    last = {}
+    def pose(name):
+        return world@arm.pose.bones[name].matrix
+    def place(name,transform):
+        parent = bones[name][0]
+        local = (pose(parent)@rest[parent].inverted()@rest[name]).inverted()@transform@rest[name]
+        p = arm.pose.bones[name]
+        p.rotation_mode = 'QUATERNION'
+        q = local.to_quaternion()
+        if name in last and q.dot(last[name])<0:
+            q.negate()
+        last[name] = q
+        p.rotation_quaternion = q
+        p.location = local.translation
+        for path in ('rotation_quaternion','location'):
+            p.keyframe_insert(data_path=path,frame=frame,group=name)
+
+    def pivot(origin,rot,offset=(0,0,0)):
+        return Matrix.Translation(origin+Vector(offset))@rot.to_matrix().to_4x4()@Matrix.Translation(-origin)
+
+    spring = Springs(fps)
+    for frame in range(scene.frame_start,scene.frame_end+1):
+        scene.frame_set(frame)
+        hips = pose(hip)@rest[hip].inverted()
+        # For the unarmed squat, allow the palms to meet but keep wrists apart.
+        axis = hips.to_quaternion()@Vector((1,0,0))
+        if profile=='robe':
+            # Broad sleeves need space at the elbows even with both wrists apart.
+            for side,sign in [('Left',1),('Right',-1)]:
+                key = mapping[side+'Arm']
+                p = arm.pose.bones[key]
+                delta = (pose(mapping[side+'ForeArm']).translation-pose(key).translation).normalized()
+                spread = .115+.445*ramp(-delta.z)
+                turn = delta.rotation_difference((delta+sign*axis*spread).normalized())
+                q = pose(key).to_quaternion()
+                p.rotation_quaternion = p.rotation_quaternion@q.inverted()@turn@q
+                p.keyframe_insert(data_path='rotation_quaternion',frame=frame,group=key)
+            bpy.context.view_layer.update()
+        wrists = [pose(mapping[side+'Hand']).translation for side in ('Left','Right')]
+        gap = (wrists[0]-wrists[1]).dot(axis)
+        size = .192 if profile=='pleated' else .112
+        opening = ramp((size*1.5-gap)/(size*1.35))*(.475 if profile=="pleated" else .40)
+        if opening>0:
+            for side,sign in [('Left',1),('Right',-1)]:
+                b = arm.pose.bones[mapping[side+'ForeArm']]
+                direction = (pose(mapping[side+'Hand']).translation-pose(b.name).translation).normalized()
+                turn = direction.rotation_difference((direction+axis*sign*opening).normalized())
+                q = pose(b.name).to_quaternion()
+                b.rotation_quaternion = b.rotation_quaternion@q.inverted()@turn@q
+                b.keyframe_insert(data_path='rotation_quaternion',frame=frame,group=b.name)
+            bpy.context.view_layer.update()
+        def bend(side):
+            d = hips.inverted().to_3x3()@(pose(mapping[side+'Leg']).translation-
+                                           pose(mapping[side+'UpLeg']).translation)
+            return atan2(-d.y,-d.z)
+        left,right = bend('Left'),bend('Right')
+        angle = min(1.68,max(0.,.75*max(left,right)+.125*(left+right)-.035))
+        echo = spring.follow('flex',angle,2.2)-angle
+        if profile=='pleated':
+            for i in range(9):
+                f = ramp((i-2)/5.7)
+                a = angle*(.95*f+.055) + echo*(.22-.16*f)
+                z = sin(angle)*(.044*f-.009*(1-f))
+                center = Vector((0,.12-.03*i,.795))
+                for suffix,sign in [('L',1),('R',-1)]:
+                    flare = (.052 if sign>0 else .03)*ramp(angle/1.52)*sin(pi*i/8)**2
+                    offset = (sign*flare,-.039*sin(angle)*f,z)
+                    place('Drape'+suffix+str(i),hips@pivot(center,Quaternion((1,0,0),-a),offset))
+            place('Knit',hips@Matrix.Translation((0,-.05*sin(angle),.059*sin(angle))))
+        else:
+            # The back hem must trail behind the hips as the available height falls.
+            a = angle*.85
+            base = Vector((0,-.106,.524))
+            front = pivot(base,Quaternion((1,0,0),-a),(0,-.037*sin(a),.038*sin(a)))
+            place('Apron',hips@front)
+            swing = max(0.,a-.16)+echo*.36
+            tip = Vector((0,-.11,.398))
+            place('Tassel',hips@front@pivot(tip,Quaternion((1,0,0),swing*.74)))
+            pivot_pt = Vector((0,.025,.499))
+            height = (hips@pivot_pt).z
+            extra = max(0.,.494-height)
+            for i in range(4):
+                t = i/3
+                lag = spring.follow('train'+str(i),angle,3.3-1.7*t)-angle
+                offset = (.034*t*lag,extra*.40*t*t,extra*t*t*.31)
+                train = hips@pivot(pivot_pt,Quaternion((1,0,0),-.08*angle+.17*lag),offset)
+                if i==3 and hem:
+                    low = min((train@v).z for v in hem)
+                    train = Matrix.Translation((0,0,max(0.,.006-low)))@train
+                place('Train'+str(i),train)
+            for side,sign in [('Left',1),('Right',-1)]:
+                key = mapping[side+'ForeArm']
+                arm_delta = pose(key)@rest[key].inverted()
+                anchor = arm_delta@bones[side+'Silk0'][1]
+                drift = spring.follow(side,anchor,3.0)-anchor
+                away = hips.to_quaternion()@Vector((sign*.38,-.19,0))
+                for i in range(2):
+                    down = Vector((0,0,-1))+away+drift*(2.7+2*i)
+                    current = arm_delta.to_quaternion()@Vector((0,0,-1))
+                    rot = current.rotation_difference(down.normalized())
+                    offset = axis*(sign*(.030-.016*i))
+                    place(side+'Silk'+str(i),pivot(anchor,rot,offset)@arm_delta)
+    scene.frame_set(scene.frame_start)
+    return {'status':'baked','profile':profile,'controls':list(bones)}

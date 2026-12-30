@@ -82,4 +82,4 @@ for sign,side in [(1,"Left"),(-1,"Right")]:
         angles[:,BONES.index(side+bone),1] = k*bend
     angles[:,BONES.index(side+"Arm"),0] = -sign*(70-bend)
 write_bvh(out/"motion.bvh",pos,angles,30)
-(out/"quality.json").write_text(json.dumps(dict(planted=True,foot_lock=True)))
+(out/"quality.json").write_text(json.dumps(dict(planted=True,foot_lock=True,drape=True)))
