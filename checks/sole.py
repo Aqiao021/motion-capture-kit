@@ -53,6 +53,7 @@ print("SOLE",json.dumps(stats))
 if "--check-fixture" in __import__("sys").argv:
     report = json.loads((folder/"mapping.json").read_text(encoding="utf8"))
     assert report["garment"]["status"]=="unsupported"
+    assert json.loads((folder/"game.json").read_text())["clothing"]["status"]=="unverified"
     for probe in stats.values():
         segment, = probe["segments"]
         assert (segment["first"],segment["last"])==(1,61)

@@ -59,7 +59,6 @@ class Studio:
         self.lock = tk.BooleanVar(value=True)
         self.planted = tk.BooleanVar()
         self.skin = tk.BooleanVar()
-        self.drape = tk.BooleanVar()
         self.output = tk.StringVar(value=str(HERE/"output"))
         self.fps = tk.IntVar(value=30)
         self.smooth = tk.DoubleVar(value=1)
@@ -109,7 +108,10 @@ class Studio:
         ttk.Label(blade,text="无标直杆 · 第一人").pack(side="left")
         ttk.Combobox(blade,textvariable=self.blade,width=6,state="readonly",
                      values=("关闭","左手","右手")).pack(side="left",padx=8)
-        ttk.Checkbutton(blade,text="深蹲衣摆（含定桩）",variable=self.drape).pack(side="left")
+        self.fabric = tk.StringVar(value="关闭")
+        ttk.Label(blade,text="深蹲衣摆").pack(side="left")
+        ttk.Combobox(blade,textvariable=self.fabric,width=5,state="readonly",
+                     values=("关闭","自动","轻纱","棉布","厚布")).pack(side="left",padx=4)
         cam = ttk.Frame(left)
         cam.pack(fill="x")
         ttk.Checkbutton(cam,text="固定机位三维位移 · 水平视角°",variable=self.depth).pack(side="left")
@@ -162,12 +164,18 @@ class Studio:
         self.draw()
 
     def view_mesh(self):
-        scene = self.folder/"character.blend"
+        current = round(self.slider.get())+1
+        dest = self.folder
+        flagged = current in self.info.get("clothing",{}).get("review_frames",[])
+        if not flagged and self.other and current in self.other_info.get("clothing",{}).get("review_frames",[]):
+            dest = dest/"actor-2"
+            flagged = True
+        scene = dest/"character.blend"
         if not scene.exists():
             scene = self.folder/"motion.blend"
         try:
             subprocess.Popen([self.viewer,"--disable-autoexec",str(scene),"--python",
-                              str(HERE/"playback.py")])
+                              str(HERE/"playback.py")]+(["--","--inspect",str(current)] if flagged else []))
         except OSError as exc:
             messagebox.showerror("无法打开 Blender",str(exc))
 
@@ -213,7 +221,8 @@ class Studio:
         self.inspect.configure(state="disabled")
         self.other = None
         options["blade"] = {"左手":"Left","右手":"Right"}.get(self.blade.get())
-        options.update(drape=self.drape.get(),finger_skin=self.skin.get(),planted=self.planted.get(),duo=self.duo.get(),prop=self.prop.get(),complete=self.complete.get())
+        options["fabric"] = {"轻纱":"silk","棉布":"cotton","厚布":"denim"}.get(self.fabric.get(),"auto")
+        options.update(drape=self.fabric.get()!="关闭",finger_skin=self.skin.get(),planted=self.planted.get(),duo=self.duo.get(),prop=self.prop.get(),complete=self.complete.get())
         self.busy = True
         if self.playing:
             self.toggle()
@@ -274,7 +283,19 @@ class Studio:
             self.flags = {}
             with np.load(self.folder/"landmarks.npz") as data:
                 seconds = data["time"]
+            notices = []
             for actor,summary in enumerate([report]+([self.other_info] if self.other else []),1):
+                check = summary.get("clothing")
+                if check:
+                    hits = check["review_frames"]
+                    if check["status"]=="unverified":
+                        notices.append(f"人物 {actor} · 衣物未验证，需手动检查")
+                    elif hits:
+                        notices.append(f"人物 {actor} · 衣物待复核 {len(hits)} 帧")
+                        for j in hits:
+                            self.flags.setdefault(j-1,set()).add(f"人物 {actor} · 衣物相交或穿地")
+                    else:
+                        notices.append(f"人物 {actor} · 已检查组合未发现穿模")
                 events = {"身份不确定":summary.get("identity_uncertain",[]),
                           "躯干缺失":summary["lost_frames"],
                           "位移拟合失败":summary.get("camera",{}).get("rejected",[]),
@@ -315,7 +336,7 @@ class Studio:
                 msg += f"\n双人 · {len(report['identity_uncertain'])} 帧身份待复核"
             if "prop" in report:
                 msg += f"\n道具有效帧 {report['prop']['valid']} / {report['input_frames']}"
-            self.status.set(msg)
+            self.status.set("\n".join(notices+[msg]))
             self.draw()
         self.root.after(100,self.poll)
 

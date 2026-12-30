@@ -72,9 +72,16 @@ def fit(p,fps=30):
     local["Head"] = (torso*local["Neck"]).inv()*head
     identity = R.identity(len(p))
     for i,side in enumerate(("Left","Right")):
-        local[side+"Shoulder"] = identity
+        # Let the clavicle follow a reach. Solve the humerus in that moving
+        # frame so the measured upper arm direction stays unchanged.
+        upper = unit(torso.inv().apply(p[:,13+i]-p[:,11+i]),[0,-1,0])
+        sign = 1-2*i
+        lift = .27*np.maximum(upper[:,1],0)+.055*upper[:,1]
+        reach = .21*upper[:,2]
+        clavicle = np.column_stack((np.full(len(p),sign),lift,reach))
+        local[side+"Shoulder"] = swing([sign,0,0],clavicle)
         local[side+"ToeBase"] = identity
-        for parent,chain in [(torso,[("Arm",11,13),("ForeArm",13,15),("Hand",15,19)]),
+        for parent,chain in [(torso*local[side+"Shoulder"],[("Arm",11,13),("ForeArm",13,15),("Hand",15,19)]),
                              (pelvis,[("UpLeg",23,25),("Leg",25,27),("Foot",27,31)])]:
             for name,start,end in chain:
                 bone = side+name
@@ -122,11 +129,14 @@ def solve(t, p, root, fps, smoothing, in_place, *, combat=False, foot_lock=False
         times, data = t[mask], values[mask]
         y = interp1d(times,data,axis=0,bounds_error=False,
                      fill_value=(data[0],data[-1]))(grid)
-        if fast and len(times)>=3:
+        if len(times)>=3 and (fast or fps*step>1.05):
             # Shape-preserving interpolation only inside reliably sampled runs.
-            prev = np.clip(times.searchsorted(grid)-1,0,len(times)-2)
-            usable = (grid>=times[0]) & (grid<=times[-1]) & (np.diff(times)[prev]<=.10)
-            y[usable] = PchipInterpolator(times,data,axis=0)(grid[usable])
+            cuts = np.flatnonzero(np.diff(times)>min(.25,1.55*step))+1
+            for run in np.split(np.arange(len(times)),cuts):
+                if len(run)<3:
+                    continue
+                sl = slice(grid.searchsorted(times[run[0]]),grid.searchsorted(times[run[-1]],"right"))
+                y[sl] = PchipInterpolator(times[run],data[run],axis=0)(grid[sl])
         return filter_motion(y,fps,smoothing,fast)
 
     clean = np.zeros((len(grid),33,3))

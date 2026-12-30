@@ -26,6 +26,7 @@ jobs:
           unzip -q "$file"
       - name: Generate skinned mannequin and bake a planted squat
         run: |
+          blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/cloth_fixture.py
           /usr/bin/python3 checks/fixture.py
           blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python blender_export.py -- "$PWD/output/fixture/motion.bvh" 30 "$PWD/output/fixture/input.glb"
           blender -b --factory-startup --disable-autoexec output/fixture/character.blend --python-exit-code 1 --python checks/sole.py -- --check-fixture

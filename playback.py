@@ -1,10 +1,12 @@
 """Open the baked animation for interactive inspection in Blender."""
 import bpy
+import sys
 
 
 def start():
     scene = bpy.context.scene
-    scene.frame_set(scene.frame_start)
+    pause = sys.argv[-2:-1]==["--inspect"]
+    scene.frame_set(int(sys.argv[-1]) if pause else scene.frame_start)
     scene.sync_mode = "FRAME_DROP"
     for area in bpy.context.screen.areas:
         if area.type == "VIEW_3D":
@@ -13,7 +15,7 @@ def start():
                 area.spaces.active.overlay.show_overlays = not any(o.type=="MESH" for o in scene.objects)
                 area.spaces.active.shading.color_type = "MATERIAL"
                 bpy.ops.view3d.view_all(center=False)
-    if not bpy.context.screen.is_animation_playing:
+    if not pause and not bpy.context.screen.is_animation_playing:
         bpy.ops.screen.animation_play()
 
 

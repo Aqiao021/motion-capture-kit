@@ -166,7 +166,11 @@ def convert(times, world, pixels, fps, smooth, in_place, **options):
 def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
             model=HERE/"pose_landmarker_full.task", progress=print, *,
             foot_lock=True, combat=False, fingers=False, target=None,
-            duo=False, hfov=None, prop=False, complete=False, planted=False, finger_skin=False, blade=None, drape=False):
+            duo=False, hfov=None, prop=False, complete=False, planted=False, finger_skin=False, blade=None, drape=False, fabric="auto"):
+    from fabric import FABRICS
+    if fabric!="auto":
+        if fabric not in FABRICS or not drape:
+            raise ValueError("布料预设需要启用深蹲衣摆")
     if drape:
         if not target or not foot_lock or blade or prop or combat:
             raise ValueError("深蹲衣摆仅用于已适配的空手角色，请开启防滑并关闭道具和打斗")
@@ -204,6 +208,7 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
         report["finger_skin"] = bool(finger_skin)
         report["planted"] = bool(planted)
         report["drape"] = bool(drape)
+        report["fabric"] = fabric
         report["complete_rig"] = bool(complete)
         if prop or (blade and i==0):
             report["prop"] = prop_track(raw[0],marks,raw[2],np.arange(len(pos))/fps,blade)
@@ -251,6 +256,13 @@ def export_take(folder,raw,pos,angles,report,fps,fingers,blender,target,progress
                             "--python",str(HERE/"blender_export.py"),"--",str(bvh),str(fps),*extra],check=True)
         except (OSError,subprocess.CalledProcessError) as error:
             raise RuntimeError(f"Blender 导出或角色匹配失败，请检查骨架及 mapping.json。已保留 {bvh}") from error
+    if target:
+        check = json.loads((folder/"game.json").read_text(encoding="utf8"))["clothing"]
+        report["clothing"] = check
+        (folder/"quality.json").write_text(json.dumps(report,indent=2),encoding="utf8")
+        progress({"review":f"衣物待复核 {len(check['review_frames'])} 帧，见 intersections.json",
+                  "clear":"已检查的衣物组合未检出相交",
+                  "unverified":"该角色没有衣物检测配置，请手动复核"}[check["status"]])
     progress(f"输出 {len(pos)} 帧，躯干补帧 {len(report['lost_frames'])} 帧。{folder}")
     return folder, report
 
@@ -273,6 +285,7 @@ if __name__ == "__main__":
     parser.add_argument("--blade",choices=["Left","Right"],help="第一人持直杆道具的手，无色标实验模式")
     parser.add_argument("--prop",action="store_true",help="追踪青色握柄和洋红尖端")
     parser.add_argument("--complete",action="store_true",help="为角色补充缺失的辅助骨")
+    parser.add_argument("--fabric",choices=["auto","silk","cotton","denim"],default="auto",help="深蹲衣摆的回摆预设")
     parser.add_argument("--drape",action="store_true",help="指定版型的空手深蹲衣物修正，含定桩及手臂避让")
     parser.add_argument("--planted",action="store_true",help="整个片段双脚都不移动，仅用于站桩和深蹲")
     parser.add_argument("--finger-skin",action="store_true",help="在目标副本中试配指骨蒙皮，自动启用补骨和手指追踪")

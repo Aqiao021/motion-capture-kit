@@ -1,5 +1,6 @@
 """Optional Blender bake for two supported flat-ground costumes. All units in metres."""
 from math import atan2, pi, sin
+from fabric import Springs
 from mathutils import Vector, Matrix, Quaternion
 import bpy
 
@@ -7,22 +8,6 @@ import bpy
 def ramp(x):
     x = min(1., max(0., x))
     return x*x*(3-2*x)
-
-
-class Springs:
-    """Implicit damped springs, clocked at the animation frame rate."""
-    def __init__(self, fps):
-        self.dt = 1/fps
-        self.states = {}
-
-    def follow(self, key, target, frequency, damping=.6):
-        x, v = self.states.get(key, (target, target*0))
-        dt = self.dt
-        w = 2*pi*frequency
-        v = (v+dt*w*w*(target-x))/(1+2*damping*w*dt+w*w*dt*dt)
-        x = x+v*dt
-        self.states[key] = x, v
-        return x
 
 
 def profile_for(arm, objects):
@@ -38,7 +23,7 @@ def profile_for(arm, objects):
     return None
 
 
-def bake_clothing(arm, objects, mapping, fps):
+def bake_clothing(arm, objects, mapping, fps, fabric="auto"):
     profile = profile_for(arm, objects)
     if not profile:
         return {'status':'unsupported'}
@@ -180,7 +165,9 @@ def bake_clothing(arm, objects, mapping, fps):
     def pivot(origin,rot,offset=(0,0,0)):
         return Matrix.Translation(origin+Vector(offset))@rot.to_matrix().to_4x4()@Matrix.Translation(-origin)
 
-    spring = Springs(fps)
+    if fabric=="auto":
+        fabric = "silk" if profile=="robe" else "cotton"
+    spring = Springs(fps,fabric)
     for frame in range(scene.frame_start,scene.frame_end+1):
         scene.frame_set(frame)
         hips = pose(hip)@rest[hip].inverted()
@@ -217,7 +204,7 @@ def bake_clothing(arm, objects, mapping, fps):
             return atan2(-d.y,-d.z)
         left,right = bend('Left'),bend('Right')
         angle = min(1.68,max(0.,.75*max(left,right)+.125*(left+right)-.035))
-        echo = spring.follow('flex',angle,2.2)-angle
+        echo = spring.lag('flex',angle,2.2,.42)
         if profile=='pleated':
             for i in range(9):
                 f = ramp((i-2)/5.7)
@@ -227,7 +214,12 @@ def bake_clothing(arm, objects, mapping, fps):
                 for suffix,sign in [('L',1),('R',-1)]:
                     flare = (.052 if sign>0 else .03)*ramp(angle/1.52)*sin(pi*i/8)**2
                     offset = (sign*flare,-.039*sin(angle)*f,z)
-                    place('Drape'+suffix+str(i),hips@pivot(center,Quaternion((1,0,0),-a),offset))
+                    # A free edge follows its own side's leg, while the shared lift
+                    # above still protects both thighs during a bend.
+                    knee = left if sign>0 else right
+                    ripple = spring.lag(suffix+str(i),knee,2.15+.85*f,.38)
+                    swing = a+.12*ripple*(1-.7*f)
+                    place('Drape'+suffix+str(i),hips@pivot(center,Quaternion((1,0,0),-swing),offset))
             place('Knit',hips@Matrix.Translation((0,-.05*sin(angle),.059*sin(angle))))
         else:
             # The back hem must trail behind the hips as the available height falls.
@@ -243,7 +235,7 @@ def bake_clothing(arm, objects, mapping, fps):
             extra = max(0.,.494-height)
             for i in range(4):
                 t = i/3
-                lag = spring.follow('train'+str(i),angle,3.3-1.7*t)-angle
+                lag = spring.lag('train'+str(i),angle,3.3-1.7*t,.56)
                 offset = (.034*t*lag,extra*.40*t*t,extra*t*t*.31)
                 train = hips@pivot(pivot_pt,Quaternion((1,0,0),-.08*angle+.17*lag),offset)
                 if i==3 and hem:
@@ -254,13 +246,13 @@ def bake_clothing(arm, objects, mapping, fps):
                 key = mapping[side+'ForeArm']
                 arm_delta = pose(key)@rest[key].inverted()
                 anchor = arm_delta@bones[side+'Silk0'][1]
-                drift = spring.follow(side,anchor,3.0)-anchor
                 away = hips.to_quaternion()@Vector((sign*.38,-.19,0))
                 for i in range(2):
+                    drift = spring.lag(side+str(i),anchor,3.9-1.1*i,.046)
                     down = Vector((0,0,-1))+away+drift*(2.7+2*i)
                     current = arm_delta.to_quaternion()@Vector((0,0,-1))
                     rot = current.rotation_difference(down.normalized())
                     offset = axis*(sign*(.030-.016*i))
                     place(side+'Silk'+str(i),pivot(anchor,rot,offset)@arm_delta)
     scene.frame_set(scene.frame_start)
-    return {'status':'baked','profile':profile,'controls':list(bones)}
+    return {'status':'baked','profile':profile,'controls':list(bones),'fabric':fabric}

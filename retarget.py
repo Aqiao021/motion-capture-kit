@@ -144,8 +144,18 @@ def bake(source, file, folder, count, fps):
     target.select_set(True)
     if settings.get("drape"):
         from garment import bake_clothing
-        report["garment"] = bake_clothing(target,added,mapping,fps)
+        report["garment"] = bake_clothing(target,added,mapping,fps,settings.get("fabric","auto"))
         (folder/"mapping.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
+    from surface import inspect_character
+    inspection = inspect_character(scene,target,folder)
+    previous_hit = None
+    for hit in inspection["review_frames"]:
+        if previous_hit!=hit-1:
+            scene.timeline_markers.new("Cloth review",frame=hit)
+        previous_hit = hit
+    game["clothing"] = dict(status=inspection["status"],review_frames=inspection["review_frames"],
+                            fabric=report.get("garment",{}).get("fabric"))
+    game_file.write_text(json.dumps(game,indent=2),encoding="utf8")
     prop_control(target,mapping,settings.get("prop",{}),ratio)
     bpy.ops.wm.save_as_mainfile(filepath=str(folder/"character.blend"))
     bpy.ops.export_scene.fbx(filepath=str(folder/"character.fbx"),object_types={"ARMATURE","MESH"},
