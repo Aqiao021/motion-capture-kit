@@ -10,10 +10,13 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from impact import respond
 
 folder = Path(sys.argv[-1]).resolve()
-bpy.ops.wm.read_factory_settings(use_empty=True)
+if '--blend' in sys.argv:
+    bpy.ops.wm.open_mainfile(filepath=str(folder/'character.blend'),load_ui=False,use_scripts=False)
+else:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.render.fps = 30
+    bpy.ops.import_scene.gltf(filepath=str(folder/'character.glb'))
 s = bpy.context.scene
-s.render.fps = 30
-bpy.ops.import_scene.gltf(filepath=str(folder/'character.glb'))
 arm, = [o for o in s.objects if o.type=='ARMATURE']
 names = json.loads((folder/'mapping.json').read_text(encoding='utf8'))['matched']
 s.frame_start,s.frame_end = 1,48
@@ -66,7 +69,12 @@ for frame in samples:
             row[side] = max(inside)
     fronts.append(row)
 print('CALIBRATION',height,anchors,plane,r,flush=True)
-print('FRONTS',fronts,flush=True)
+for n in (1,21,33):
+    s.frame_set(n)
+    print('BONES',n,[(k,tuple(round(t,3) for t in arm.matrix_world@arm.pose.bones[names[k]].head))
+          for k in ('Hips','LeftFoot','LeftHand','RightHand')],flush=True)
+if '--measure' in sys.argv:
+    sys.exit(0)
 travel,hits = respond(fronts,30,plane)
 report = dict(events=hits,plane_m=plane,max_travel_m=max(travel),travel_m=travel)
 (folder/'impact.json').write_text(json.dumps(report,indent=2),encoding='utf8')
@@ -108,7 +116,7 @@ bpy.ops.mesh.primitive_plane_add(size=200)
 paint((.76,.84,.94))
 bpy.ops.object.camera_add(location=(-4,.78,1.53))
 s.camera = c = bpy.context.object
-c.rotation_euler = (Vector((0,-.38,.82))-c.location).to_track_quat('-Z','Y').to_euler()
+c.rotation_euler = (Vector((0,-.38,height*.49))-c.location).to_track_quat('-Z','Y').to_euler()
 c.data.type = 'ORTHO'
 c.data.ortho_scale = 3.24*scale
 s.render.engine = 'BLENDER_WORKBENCH'
