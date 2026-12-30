@@ -107,5 +107,29 @@ s.render.resolution_x,s.render.resolution_y = 1280,720
 s.render.resolution_percentage = 100
 s.render.image_settings.file_format = 'JPEG'
 s.render.image_settings.quality = 97
+if '--fixture' in sys.argv:
+    # Colour the procedural fixture only. Imported character materials stay intact.
+    s.display.shading.color_type = 'MATERIAL'
+    for obj in s.objects:
+        if obj.type!='MESH' or not any(m.type=='ARMATURE' for m in obj.modifiers):
+            continue
+        obj.data.materials.clear()
+        for color in [navy,(.12,.38,.48),orange,(.9,.86,.74)]:
+            mat = bpy.data.materials.new('Test rig')
+            mat.diffuse_color = (*color,1)
+            obj.data.materials.append(mat)
+        for face in obj.data.polygons:
+            v = obj.data.vertices[face.vertices[0]]
+            group = obj.vertex_groups[max(v.groups,key=lambda g:g.weight).group].name
+            face.material_index = (3 if 'Hand' in group else 1 if group.startswith('Left')
+                                   else 2 if group.startswith('Right') else 0)
+        edge = obj.modifiers.new('Round edges','BEVEL')
+        edge.width,edge.segments = .004,3
 s.render.filepath = str(folder/'pad')+'/'
+bpy.ops.render.render(animation=True)
+
+c.location = (-4,1.48,cz+.85)
+c.rotation_euler = (Vector((cx,-plane+.21,cz)) - c.location).to_track_quat('-Z','Y').to_euler()
+c.data.ortho_scale = 1.52*scale
+s.render.filepath = str(folder/'close')+'/'
 bpy.ops.render.render(animation=True)

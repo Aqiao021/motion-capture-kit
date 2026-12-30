@@ -170,3 +170,5 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python ch
 ```
 
 预览适用于朝 Blender 负 Y 方向的角色。拳靶根据第 21 帧的左手伸展位置预先摆放，此后只沿单轴运动。每帧读取圆形靶面范围内的手部蒙皮顶点，推动弹簧阻尼模型。输出为 `pad/` 图片序列和 `impact.json`。接触速度是表面采样值，不能换算为真实打击力。靶子没有反向驱动角色，也没有写入角色 GLB。连招的关键帧节奏调整仅用于演示，真人视频保留源时间轴。
+
+GitHub Actions 的 Blender to Godot 工作流会上传 `power-combo`。其中 PadTest.mp4 展示公开测试骨架的常速和三分之一速近景，motion.bvh 与 character.glb 保留完整连招。测试模型由程序生成，不包含私人角色。复现视频的命令见 `.github/workflows/playback.yml`。对自己的角色运行时不使用 `--fixture`，以保留原有材质。
