@@ -1,0 +1,111 @@
+"""Blender preview of the opening one-two against a spring-loaded focus pad."""
+import bpy
+import json
+import sys
+from math import pi
+from pathlib import Path
+from mathutils import Vector
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from impact import respond
+
+folder = Path(sys.argv[-1]).resolve()
+bpy.ops.wm.read_factory_settings(use_empty=True)
+s = bpy.context.scene
+s.render.fps = 30
+bpy.ops.import_scene.gltf(filepath=str(folder/'character.glb'))
+arm, = [o for o in s.objects if o.type=='ARMATURE']
+names = json.loads((folder/'mapping.json').read_text(encoding='utf8'))['matched']
+s.frame_start,s.frame_end = 1,48
+s.frame_set(1)
+# Forward is -Y. The preview expects the same flat-ground facing as Ink.
+height = max((o.matrix_world@Vector(v)).z for o in s.objects if o.type=='MESH' for v in o.bound_box)
+scale = height/1.55
+# Set pad height and standoff once from the opening guard and jab reach.
+s.frame_set(21)
+tip = names.get('LeftHandMiddle1',names['LeftHand'])
+anchor = arm.matrix_world@arm.pose.bones[tip].head
+cx,cz,r,plane = .025*scale,anchor.z,.17*scale,-anchor.y-.058*scale
+groups = {}
+for side in ('Left','Right'):
+    keys = {v for k,v in names.items() if k.startswith(side+'Hand')}
+    groups[side] = []
+    for obj in s.objects:
+        if obj.type!='MESH':
+            continue
+        ids = {g.index for g in obj.vertex_groups if g.name in keys}
+        verts = [v.index for v in obj.data.vertices if sum(g.weight for g in v.groups if g.group in ids)>.55]
+        if verts:
+            groups[side].append((obj,verts))
+fronts = []
+for f in range(1,49):
+    s.frame_set(f)
+    graph = bpy.context.evaluated_depsgraph_get()
+    frame = {}
+    for side,items in groups.items():
+        for obj,ids in items:
+            mesh = obj.evaluated_get(graph)
+            mat = mesh.matrix_world
+            for i in ids:
+                x,y,z = mat@mesh.data.vertices[i].co
+                if (x-cx)**2+(z-cz)**2<=r*r:
+                    frame[side] = max(frame.get(side,-1.),-y)
+    fronts.append(frame)
+travel,hits = respond(fronts,30,plane)
+report = dict(events=hits,plane_m=plane,max_travel_m=max(travel),travel_m=travel)
+(folder/'impact.json').write_text(json.dumps(report,indent=2),encoding='utf8')
+print('CONTACT',hits,'MAX',max(travel))
+
+
+def paint(rgb):
+    m = bpy.data.materials.new('Pad')
+    m.diffuse_color = (*rgb,1)
+    obj = bpy.context.object
+    obj.data.materials.append(m)
+    return obj
+
+
+navy = (.024,.047,.086)
+orange = (.93,.21,.046)
+steel = (.17,.25,.35)
+parts = []
+for radius,depth,offset,color in [(r,.10,.05,navy),(r*.99,.014,.076,orange),
+                                  (r*.82,.003,.0015,steel),(r*.61,.002,.001,navy),
+                                  (r*.28,.001,.0005,orange),(.036,.31,.25,steel)]:
+    bpy.ops.mesh.primitive_cylinder_add(vertices=64,radius=radius,depth=depth,
+        location=(cx,-plane-offset,cz),rotation=(pi/2,0,0))
+    obj = paint(color)
+    if depth>.02:
+        edge = obj.modifiers.new('Rounded rim','BEVEL')
+        edge.width,edge.segments = .009,4
+    parts.append((obj,obj.location.y))
+for obj,y in parts:
+    for f,x in enumerate(travel,1):
+        obj.location.y = y-x
+        obj.keyframe_insert('location',frame=f)
+for radius,depth,z,color in [(.044,cz,cz/2,navy),(.225,.056,.028,navy),
+                             (.056,.12,cz,orange),(.059,.19,.13,steel)]:
+    bpy.ops.mesh.primitive_cylinder_add(vertices=64,radius=radius,depth=depth,
+                                      location=(cx,-plane-.387,z))
+    paint(color)
+bpy.ops.mesh.primitive_plane_add(size=200)
+paint((.76,.84,.94))
+bpy.ops.object.camera_add(location=(-4,.78,1.53))
+s.camera = c = bpy.context.object
+c.rotation_euler = (Vector((0,-.38,.82))-c.location).to_track_quat('-Z','Y').to_euler()
+c.data.type = 'ORTHO'
+c.data.ortho_scale = 3.24*scale
+s.render.engine = 'BLENDER_WORKBENCH'
+s.display.shading.light = 'STUDIO'
+s.display.shading.color_type = 'TEXTURE'
+if bpy.app.version >= (5,0,0):
+    s.display.shading.studio_light = 'paint.sl'
+s.display.render_aa = '5'
+s.view_settings.view_transform = 'Standard'
+s.view_settings.exposure = .48
+s.render.resolution_x,s.render.resolution_y = 1280,720
+s.render.resolution_percentage = 100
+s.render.image_settings.file_format = 'JPEG'
+s.render.image_settings.quality = 97
+s.render.filepath = str(folder/'pad')+'/'
+bpy.ops.render.render(animation=True)

@@ -71,7 +71,7 @@ def assign_cast(result,people,width,height):
     return out
 
 
-def attach(t,hands,body,fps):
+def attach(t,hands,body,fps,combat=False):
     """Bridge short gaps; fade longer gaps towards the untracked rest hand."""
     from scipy.interpolate import interp1d
     n = len(body)
@@ -98,7 +98,8 @@ def attach(t,hands,body,fps):
             return old*R.from_rotvec((old.inv()*new).as_rotvec()*weight)
         s = 1 if not i else -1
         key = side+"Hand"
-        arm = local["Hips"]*local["Spine"]*local["Chest"]*local[side+"Arm"]*local[side+"ForeArm"]
+        arm = (local["Hips"]*local["Spine"]*local["Chest"]*local[side+"Shoulder"]
+               *local[side+"Arm"]*local[side+"ForeArm"])
         x = s*(h[:,9]-h[:,0])
         palm = basis(x,np.cross(h[:,5]-h[:,17],x))
         local[key] = blend(local[key],arm.inv()*palm)
@@ -111,6 +112,13 @@ def attach(t,hands,body,fps):
                 rotation = swing([s,0,0],parent.inv().apply(v))
                 local[joint] = blend(local[joint],rotation)
                 parent = parent*rotation
+        if combat:
+            from grip import closure, fist
+            strength = np.interp(grid,ts,closure(pts))
+            strength = gaussian_filter1d(strength,.022*fps,mode="nearest")
+            for name,goal in fist(side,np.ones(n)).items():
+                q = local[name]
+                local[name] = q*R.from_rotvec((q.inv()*goal).as_rotvec()*weight*strength[:,None])
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore",message="Gimbal lock detected.*")
         result = np.stack([local[k].as_euler("ZXY") for k in EXTENDED],axis=1)

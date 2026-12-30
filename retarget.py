@@ -102,6 +102,28 @@ def bake(source, file, folder, count, fps):
             direction = align @ (rest[c]-rest[k])
             if u.length>1e-7 and direction.length>1e-7:
                 correction = u.rotation_difference(direction)
+        # One direction alone leaves palm roll unconstrained. Carry the
+        # knuckle plane into the BVH frame, including terminal phalanges.
+        hand = k.split("Hand")[0]+"Hand"
+        if "Hand" in k and all(hand+d in mapping for d in ("","Middle1","Index1","Pinky1")):
+            def palm(points):
+                x = (points[hand+"Middle1"]-points[hand]).normalized()
+                z = points[hand+"Index1"]-points[hand+"Pinky1"]
+                y = z.cross(x).normalized()
+                if y.length<.9:
+                    return None
+                return Matrix((x,y,x.cross(y))).transposed().to_quaternion()
+            src_palm,dst_palm = palm(rest),palm(dest)
+            if src_palm and dst_palm:
+                correction = align @ src_palm @ dst_palm.inverted()
+                if k!=hand:
+                    axis = (dest[hand+"Middle1"]-dest[hand]).normalized()
+                    if len(children)==1:
+                        link = dest[children[0]]-dest[k]
+                    else:
+                        link = target.matrix_world.to_3x3()@(b.bone.tail_local-b.bone.head_local)
+                    if link.length>1e-6 and link.normalized().dot(axis)>.45:
+                        correction = correction @ link.rotation_difference(axis)
         parent = next((inverse[a.name] for a in b.parent_recursive if a.name in inverse),None)
         bindings[k] = (b,src_rest,dst_rest,correction,parent)
     hips = target.pose.bones[mapping["Hips"]]

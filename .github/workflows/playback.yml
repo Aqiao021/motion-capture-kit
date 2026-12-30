@@ -38,6 +38,24 @@ jobs:
           /usr/bin/python3 checks/movement.py output/turn
           blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python blender_export.py -- "$PWD/output/turn/motion.bvh" 30 "$PWD/output/fixture/input.glb"
           blender -b --factory-startup --disable-autoexec output/turn/character.blend --python-exit-code 1 --python checks/sole.py -- --check-turn
+      - name: Exercise both hands and pad contact on a 51-bone fixture
+        run: |
+          /usr/bin/python3 -m unittest test_power test_combo
+          /usr/bin/python3 checks/fixture.py --hands
+          /usr/bin/python3 checks/combo.py output/power
+          blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python blender_export.py -- "$PWD/output/power/motion.bvh" 30 "$PWD/output/hands/input.glb"
+          blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/pad_preview.py -- "$PWD/output/power"
+          /usr/bin/python3 -c "import json; hits=json.load(open('output/power/impact.json'))['events']; assert {h['side'] for h in hits}=={'Left','Right'},hits"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: power-combo
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            output/power/character.glb
+            output/power/motion.bvh
+            output/power/impact.json
+            output/power/pad/*.jpg
       - name: Save the verified game sample
         uses: actions/upload-artifact@v4
         with:

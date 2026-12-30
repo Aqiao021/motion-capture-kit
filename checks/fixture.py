@@ -10,7 +10,12 @@ from scipy.spatial.transform import Rotation
 from skeleton import BONES,RIG,write_bvh
 import struct
 
-out = root/"output"/"fixture"
+full = '--hands' in sys.argv
+if full:
+    from fingers import EXTENDED
+    RIG = EXTENDED
+    BONES = list(RIG)
+out = root/"output"/("hands" if full else "fixture")
 out.mkdir(exist_ok=True,parents=True)
 nodes,views,accessors,bind,heads = [],[],[],[],{}
 binary = bytearray()
@@ -44,6 +49,8 @@ for i,(name,(parent,offset,*tip)) in enumerate(RIG.items()):
     extent = np.array(RIG[BONES[children[0]]][1] if children else tip[0])
     center = heads[name]+extent*.5
     width = np.array([.12,.08,.07]) if name in ["Spine","Chest","Hips"] else np.ones(3)*.035
+    if full and "Hand" in name:
+        width[:] = .007 if not name.endswith("Hand") else .021
     if name=="Head":
         width[:] = .095
     size = np.maximum(width,abs(extent)*.46)
@@ -73,6 +80,8 @@ raw = json.dumps(doc).encode()
 raw += b' '*(-len(raw)%4)
 (out/"input.glb").write_bytes(struct.pack("<4s4I",b"glTF",2,len(raw)+len(binary)+28,len(raw),0x4E4F534A)
                               +raw+struct.pack("<II",len(binary),0x004E4942)+binary)
+if full:
+    sys.exit(0)
 t = np.linspace(0,1,61)
 bend = 44*np.sin(np.pi*t)**2
 pos = np.column_stack([.022*np.sin(t*2*np.pi),.06+.86*np.cos(np.radians(bend)),0*t])

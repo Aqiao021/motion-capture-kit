@@ -238,7 +238,7 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
 def export_take(folder,raw,pos,angles,report,fps,fingers,blender,target,progress):
     rig = RIG
     if fingers:
-        detailed,counts = attach(raw[0],raw[3],angles,fps)
+        detailed,counts = attach(raw[0],raw[3],angles,fps,combat=report.get("combat",False))
         report["hand_frames"] = counts
         if max(counts.values())>=2:
             rig,angles = EXTENDED,detailed

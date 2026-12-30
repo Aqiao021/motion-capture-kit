@@ -9,7 +9,8 @@ from scipy.spatial.transform import Rotation as R
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from skeleton import swing, write_bvh
-from fingers import EXTENDED, DIGITS
+from fingers import EXTENDED
+from grip import fist
 
 BONES = list(EXTENDED)
 
@@ -48,11 +49,11 @@ HOOK = [.85,-.1,.54,-.8,.05,.63]
 HIGH = [.52,-.72,.55,-.31,.59,.84]
 LOW = [.92,-.7,.04,.02,.05,1]
 ARMS = {
-    'Left': [(0,GUARD),(12,GUARD),(19,PUNCH),(21,PUNCH),(26,HIGH),(40,GUARD),
+    'Left': [(0,GUARD),(14,GUARD),(20,PUNCH),(21,PUNCH),(26,HIGH),(40,GUARD),
              (50,HIGH),(61,HIGH),(68,GUARD),(76,HIGH),(86,GUARD),(97,HIGH),
-             (109,LOW),(122,GUARD),(136,GUARD),(142,PUNCH),(144,PUNCH),
+             (109,LOW),(122,GUARD),(137,GUARD),(143,PUNCH),(144,PUNCH),
              (151,HIGH),(163,HIGH),(174,GUARD),(192,GUARD)],
-    'Right': [(0,HIGH),(21,HIGH),(25,GUARD),(31,PUNCH),(33,PUNCH),(41,GUARD),
+    'Right': [(0,HIGH),(21,HIGH),(26,[.49,-.87,.27,-.34,.68,.94]),(32,PUNCH),(33,PUNCH),(41,GUARD),
               (55,HIGH),(63,LOW),(68,HOOK),(74,[.18,.02,1,-1,.16,.28]),
               (78,[.06,.02,1,-1,.18,.18]),(86,GUARD),(98,LOW),(110,HIGH),
               (125,GUARD),(143,HIGH),(151,[.56,-1,.10,-.31,.18,1]),
@@ -86,6 +87,15 @@ def combination():
     contacts = []
     for side,s in [('Left',1),('Right',-1)]:
         arm = curve([(f,*v) for f,v in ARMS[side]])
+        # The hips initiate. Delay elbow extension and compress the last
+        # part of the reach without changing the planted foot timeline.
+        strikes = [20,143] if s==1 else [32,74,162]
+        for f in strikes:
+            start = f-6
+            u = np.clip((time-start)/6,0,1)
+            for j in range(6):
+                phase = u**((2.32 if f==32 else 2.66) if j<3 else 2.22)
+                arm[:,j] = np.interp(time+6*(phase-u),time,arm[:,j])
         arm[:,::3] *= s
         reach = np.clip((arm[:,2]-.5)*2,0,1)
         shoulder = turn(-s*reach*13,reach*0,s*reach*7)
@@ -97,16 +107,10 @@ def combination():
         put(side+'ForeArm',fore)
         put(side+'Hand',R.from_euler('X',-s*reach[:,None]*14,degrees=True))
 
-        # Tighten the four fingers first, then tuck the thumb across the fist.
-        pressure = .73+.25*reach
-        for digit in DIGITS:
-            for i,curl in enumerate((76,86,60),1):
-                key = side+'Hand'+digit+str(i)
-                if digit=='Thumb':
-                    angles[:,BONES.index(key),0] = -s*pressure*[25,12,6][i-1]
-                    angles[:,BONES.index(key),2] = s*pressure*[21,24,20][i-1]
-                else:
-                    angles[:,BONES.index(key),0] = -s*pressure*curl
+        # Brace each hand ahead of the strike, then ease back into guard.
+        pulse = np.max([np.exp(-((time-f+1)/5)**4) for f in strikes],axis=0)
+        for name,q in fist(side,.84+.16*pulse).items():
+            put(name,q)
 
         pos,*steps = STEPS[side]
         ankle = np.tile(pos,(len(time),1))
