@@ -10,12 +10,32 @@
 4. 点击「提取动作」。首次识别会下载 [Google 官方 Full 模型](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task)。如果自动下载失败，可将该文件按原名 pose_landmarker_full.task 放到 start.cmd 旁。依赖和模型就绪后可离线使用。
 5. 用时间轴检查源动作，切换侧视看膝盖和手腕。青色为角色左侧，橙色为右侧。点「打开本次输出文件夹」。双击 motion.blend 后选中 Capture 骨架，进入姿态模式，在动画摄影表或曲线编辑器中改关键帧。
 
+## 双人、道具与三维预览（实验功能）
+
+建议先做一次短片检查。用三脚架固定手机，尽量使用没有电子变焦和镜头切换的片段。快速动作优先改善照明并使用高帧率原片。提取完成后拖动预览旋转角度，按「跳到下一处待复核动作」逐项核查丢帧、身份、最低脚尖和异常位移。标记只说明需要查看，不等同于已经修复。
+
+| 功能 | 如何使用 | 主要限制 |
+|---|---|---|
+| 双人 | 开启「双人」，两人全身同时入镜。首个有效画面按左右分配，后续根据躯干位置、速度、尺寸与服装颜色关联。第一人保存在本次目录，第二人在 actor-2 子目录，帧率相同。 | 穿同色服装或长时间互相遮挡可能交换身份。戴手套、背身、错位时尤其要复核。当前两人共享所选角色模板，各自独立生成工程。 |
+| 固定机位三维位移 | 勾选后填写视频实际水平视场角。利用身体关节点的透视投影拟合平移，覆盖原地和横移设置。第二人的起始水平位置和深度相对第一人写入 BVH。 | 65° 是示例值。尺寸以人体模型为参考，不能当作真实测距。假定主点位于中心、镜头水平、无严重畸变。没有相机运动补偿。不开启时双人预览分开摆放，仅用于对照。 |
+| 双色道具 | 在一个演出道具的握柄和远端分别贴醒目青色、洋红色标记，避开相同颜色的衣服与背景。保持同一只手持握，两个标记相距超过 12 个处理后像素。 | 只估算画面内方向。黄色预览线和 Blender 中的 PropDirection 空物体以腕部为支点，长度为示意值。无法由两个点恢复三维翻滚和真实长度。标记歧义或距有效采样超过 80 毫秒时隐藏。控制物仅在 BLEND 中提供。 |
+| 补辅助骨 | 指定 Blender 和已绑定的角色，勾选后为无子骨的手腕补指链、为缺少脚趾的脚添加控制骨。新增列表见 mapping.json 的 added_unweighted。 | 只在副本中操作。保留原蒙皮，新增骨默认不参与变形。需自行核对关节、启用 Deform 并分配顶点权重后才能带动网格。没有指节输入时不生成虚构握拳动作。 |
+| 三维播放 | 提取后点击「在 Blender 中播放三维角色」，有目标模型时打开 character.blend，否则打开 motion.blend。第二人可打开 actor-2 下的工程。 | 编辑器内显示可旋转的实时骨架回放。网格预览依赖 Blender，使用已烘焙动作，不支持摄像头实时驱动。 |
+
+例如，下方命令处理双人片段。请按拍摄参数替换 65。
+
+```powershell
+.\.venv\Scripts\python.exe capture.py duel.mp4 --duo --combat --fps 60 --hfov 65 --prop --fingers --blender "D:\Blender\blender.exe" --target hero.glb --complete
+```
+
+quality.json 中 identity_uncertain 和 camera.rejected 使用从 1 开始的源帧号。camera.median_error_px 为处理分辨率的重投影残差中位数，不能据此推断关节的三维精度。prop.endpoints_px 记录处理后的源帧像素坐标，prop.frames 为输出帧对应的弧度角，水平向右为零，向上为正。检查前先保留原始视频和质量记录。
+
 ## 怎样选择动作模式
 
 | 场景 | 推荐设置 | 注意事项 |
 |---|---|---|
 | 下蹲、站立、起跳 | 默认开启脚底防滑 | 从脚尖高度、速度和脚踝位置判断接地，再用两段腿骨的逆向运动学修正。离地时淡出。平地为假设，楼梯、滑冰和刻意滑步建议关闭。 |
-| 挥剑、踢腿、快速抬臂 | 勾选快速打斗，建议原片和输出均为 60 fps，平滑 0.5–1 | 快速运动降低平滑，较慢时恢复。单帧偏移且骨长异常时剔除离群点。单人拍摄，不能追踪第二个对手或剑尖。 |
+| 挥剑、踢腿、快速抬臂 | 勾选快速打斗，建议原片和输出均为 60 fps，平滑 0.5–1 | 快速运动降低平滑，较慢时恢复。单帧偏移且骨长异常时剔除离群点。双人和带标记的道具需要分别开启相应选项。 |
 | 手势、握拳 | 勾选手指追踪，手掌朝向镜头并尽量靠近 | 首次需下载 [Hand Landmarker](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task)，可手动放在 start.cmd 旁。分别记录左右手有效帧。远景、手套或武器遮挡会漏检。 |
 
 手部通过画面中的身体手腕位置分配左右，交叉时无法确定归属的帧会跳过。每只手用 21 个三维关键点估算手掌朝向和 15 个指节旋转。短暂丢失会插值，距有效样本约 150 毫秒后回到默认指姿。如果两只手各自都不足 2 个有效帧，就导出身体骨架。手势追踪依赖同一画面的身体定位，不支持单独拍手。
@@ -50,7 +70,7 @@
 
 **Unity 交接**　将 FBX 拖入 Assets。若角色使用 Humanoid，将源动画和目标角色分别配置为 Humanoid，在 Configure 里核对躯干、上下臂、手、腿、脚及左右映射和 T 姿态。两个 Avatar 都有效后再把动作片段放进角色 Animator 测试。原地动作由角色控制器移动，避免再叠加根水平位移。若使用自定义骨架或映射不通过，先在 Blender 中完成骨骼重定向和烘焙。本工具没有替目标角色自动蒙皮或校正衣摆、头发、武器接触。
 
-**质量复核**　先看脚尖最低帧和补帧密集区。源第 i 帧对应的输出帧约为 `1 + round(time[i-1] * fps)`，超过末帧取末帧。躯干有效帧不足 60%、连续缺失超过半秒或必要关节点几乎不可见时会停止。局部遮挡使用插值，长时间遮住手脚可能得到不可信的姿势。单镜头不恢复前后位移，尺度为估算；快速转身、侧身、遮挡、脚滑、绕骨轴扭转和多人交错需人工检查。锁脚在源骨架上执行。角色比例、鞋底厚度及地形均会影响最终接地，请在目标模型上复核。未实现面捕和自动无缝循环。
+**质量复核**　先看脚尖最低帧和补帧密集区。源第 i 帧对应的输出帧约为 `1 + round(time[i-1] * fps)`，超过末帧取末帧。躯干有效帧不足 60%、连续缺失超过半秒或必要关节点几乎不可见时会停止。局部遮挡使用插值，长时间遮住手脚可能得到不可信的姿势。默认关闭深度估算。快速转身、侧身、遮挡、脚滑、绕骨轴扭转和多人交错需人工检查。锁脚在源骨架上执行。角色比例、鞋底厚度及地形均会影响最终接地，请在目标模型上复核。未实现面捕和自动无缝循环。
 
 ## 命令行与验证
 
@@ -75,5 +95,6 @@
 
 - 实际依赖 [Google MediaPipe](https://github.com/google-ai-edge/mediapipe)（代码 Apache-2.0）及其 [Hand Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker) 和 [Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker)。使用视频模式的 33 点结果，在本项目实现骨架求解、补帧、时间重采样、导出和预览。模型从官方地址下载，仓库不分发权重。
 - 对照过 [FreeMoCap](https://github.com/freemocap/freemocap) 的完整工作流与 [mediapipe-to-bvh](https://github.com/nlarion/mediapipe-to-bvh) 的格式目标。未复制两者源码。选择单镜头流程以便直接处理现有手机录像。
+- 设计对照包括 [GVHMR](https://github.com/zju3dv/GVHMR)、[WHAM](https://github.com/yohanshin/WHAM) 和 [ByteTrack](https://github.com/FoundationVision/ByteTrack)。本项目未集成这些项目的代码和权重，采用独立实现的固定机位拟合与短时双人匹配。
 - 视频读帧使用 [PyAV](https://github.com/PyAV-Org/PyAV)，数值运算使用 NumPy 和 SciPy。Blender 通过独立后台进程导入并烘焙。发布二进制安装包前需另行核对所带第三方组件和模型条款。
 - 回归样片取自 [TensorFlow.js 模型测试数据](https://github.com/tensorflow/tfjs-models/tree/c731b9ebbd6f4c9e8bf99b0df76bbdbf9c25b07f/pose-detection/test_data)。[上游测试](https://github.com/tensorflow/tfjs-models/blob/c731b9ebbd6f4c9e8bf99b0df76bbdbf9c25b07f/pose-detection/src/blazepose_tfjs/blazepose_test.ts) 标注了 [原视频](https://www.pexels.com/video/woman-doing-squats-4838220/)。仅作测试，仓库不包含视频。
