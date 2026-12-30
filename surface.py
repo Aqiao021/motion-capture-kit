@@ -24,6 +24,20 @@ def separated_meshes(scene):
     return regions,tests,set(groups["skirt"]+groups["coat"])
 
 
+def distant_pairs(tree,rest):
+    """Nonadjacent intersections between triangles separated in the bind pose."""
+    hits = np.asarray(tree.overlap(tree),dtype=int)
+    if not hits.size:
+        return 0
+    i,j = hits.T
+    keep = i<j
+    # Disjoint bind-pose boxes exclude shared vertices, local seams and
+    # existing overlaps. This is a conservative subset of all self-contact.
+    lo,hi = rest
+    sep = np.maximum(lo[i[keep]]-hi[j[keep]],lo[j[keep]]-hi[i[keep]])
+    return int((np.linalg.norm(np.maximum(0.,sep),axis=1)>.005).sum())
+
+
 def audit(scene,profile):
     hems = {"skirt","Pleats"}
     if not profile:
@@ -33,19 +47,27 @@ def audit(scene,profile):
         profile = "separate_meshes"
     elif profile=='pleated':
         regions = {k:(k,None) for k in ('Pleats','Leg.L','Leg.R','Pullover','Palm.L','Palm.R')}
+        for side in ('L','R'):
+            for part in ('Hair.','Sleeve.'):
+                name = part+side
+                regions[name] = (name,None)
         tests = [('Pleats','Leg.L'),('Pleats','Leg.R'),('Pullover','Leg.L'),('Pullover','Leg.R'),
                  ('Pleats','Pullover'),('Palm.L','Palm.R')]
+        for side in ('L','R'):
+            tests.extend([('Hair.'+side,'Pullover'),('Sleeve.'+side,'Pleats')])
     else:
         regions = {name:('Fighter',ids) for name,ids in {
-            'skirt':(1,8),'legs':(7,12),'sleeve.R':(2,4,20,22),'sleeve.L':(3,5,19,21),
+            'hair':(0,),'waist':(6,),'skirt':(1,8),'legs':(7,12),'sleeve.R':(2,4,20,22),'sleeve.L':(3,5,19,21),
             'hand.L':(14,),'hand.R':(16,)}.items()}
         tests = [('skirt','legs'),('sleeve.R','sleeve.L'),('sleeve.R','legs'),('sleeve.L','legs'),
-                 ('hand.L','hand.R')]
+                 ('hand.L','hand.R'),('hair','waist'),('hair','skirt'),
+                 ('hair','sleeve.R'),('hair','sleeve.L'),('sleeve.R','skirt'),('sleeve.L','skirt')]
 
     if any(name not in scene.objects for name,_ in regions.values()):
         return dict(status="unverified",reason="missing mesh",review_frames=[])
     # Evaluate the actual skinned positions, caching topology but never posed geometry.
     geometry = {}
+    fold_regions = {}
     for key,(name,ids) in regions.items():
         mesh = scene.objects[name].data
         faces = [tuple(t.vertices) for t in mesh.loop_triangles if ids is None or t.material_index in ids]
@@ -53,8 +75,16 @@ def audit(scene,profile):
             return dict(status="unverified",reason="empty region "+key,review_frames=[])
         indices,local = np.unique(np.asarray(faces).ravel(),return_inverse=True)
         geometry[key] = name,indices,local.reshape(-1,3).tolist()
+        if key in hems or key in ("sleeve.R","sleeve.L","Sleeve.R","Sleeve.L"):
+            xyz = np.empty(len(mesh.vertices)*3,dtype="f")
+            mesh.vertices.foreach_get("co",xyz)
+            world = np.array(scene.objects[name].matrix_world)
+            tri = xyz.reshape(-1,3)[np.asarray(faces)]@world[:3,:3].T
+            fold_regions[key] = (tri.min(1),tri.max(1))
 
     pairs = {a+' / '+b:[] for a,b in tests}
+    for key in fold_regions:
+        pairs[key+" / self"] = []
     floor = {}
     for frame in range(scene.frame_start,scene.frame_end+1):
         scene.frame_set(frame)
@@ -74,6 +104,10 @@ def audit(scene,profile):
             if key in hems:
                 floor[frame] = min(floor.get(frame,float("inf")),float(region[:,2].min()))
             trees[key] = BVHTree.FromPolygons(region.tolist(),faces,all_triangles=True)
+        for key,bounds in fold_regions.items():
+            count = distant_pairs(trees[key],bounds)
+            if count:
+                pairs[key+" / self"].append([frame,count])
         for a,b in tests:
             hits = trees[a].overlap(trees[b])
             if hits:

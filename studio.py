@@ -298,8 +298,14 @@ class Studio:
                         notices.append(f"人物 {actor} · 衣物未验证，需手动检查")
                     elif hits:
                         notices.append(f"人物 {actor} · 衣物待复核 {len(hits)} 帧")
-                        for j in hits:
-                            self.flags.setdefault(j-1,set()).add(f"人物 {actor} · 衣物相交或穿地")
+                        dest = self.folder if actor==1 else self.folder/"actor-2"
+                        details = json.loads((dest/"intersections.json").read_text(encoding="utf8"))
+                        for j in details.get("floor_frames",[]):
+                            self.flags.setdefault(j-1,set()).add(f"人物 {actor} · 下摆穿地")
+                        for pair,rows in details.get("frame_and_pair_count",{}).items():
+                            label = pair.replace(" / self"," 自交").replace(" / "," 与 ")
+                            for j,_ in rows:
+                                self.flags.setdefault(j-1,set()).add(f"人物 {actor} · {label}")
                     else:
                         notices.append(f"人物 {actor} · 已检查组合未发现穿模")
                 events = {"身份不确定":summary.get("identity_uncertain",[]),

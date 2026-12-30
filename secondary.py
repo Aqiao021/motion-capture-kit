@@ -81,5 +81,6 @@ class Secondary:
     def stats(self):
         return dict(hair_bones=self.hair,max_hair_angle_deg=round(float(np.degrees(self.peak)),2),
                     proxy_particles=sum(len(p.x) for p in self.panels),
+                    triangle_projections=sum(p.face_contacts for p in self.panels),
                     self_projections=sum(p.contacts for p in self.panels),
                     body_projections=sum(p.body_contacts for p in self.panels))

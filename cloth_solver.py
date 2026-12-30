@@ -1,6 +1,7 @@
 """Small position-based cloth panel in world coordinates (Z up, metres)."""
 import numpy as np
 from math import ceil
+from folds import mesh_pairs,separate
 
 
 def capsule_project(x, a, b, radius, normal):
@@ -22,6 +23,8 @@ class Panel:
         self.drag,self.stiffness = {"silk":(6,36),"cotton":(9,55),"denim":(13,85)}[material]
         self.thickness = thickness
         self.x = None
+        self.faces = mesh_pairs(rows,cols)
+        self.face_contacts = 0
         self.contacts = 0
         self.body_contacts = 0
         self.fixed = np.arange(rows*cols)<cols
@@ -70,9 +73,11 @@ class Panel:
             self.x += dt*self.v
             self.x[self.fixed] = ref[self.fixed]
             obstacles = [(p+(a-p)*u,q+(b-q)*u,r) for (p,q,_),(a,b,r) in zip(self.last_caps,capsules)]
-            for _ in range(5):
+            for iteration in range(5):
                 self.project(self.i,self.j,self.length,self.k)
                 self.project(self.a,self.b,self.thickness,.55,True)
+                if iteration in (0,4):
+                    self.face_contacts += separate(self.x,old,self.mobility,self.faces,self.thickness*.45)
                 movable = self.x[self.cols:]
                 for a,b,r in obstacles:
                     resolved = capsule_project(movable,a,b,r,normal)

@@ -13,7 +13,7 @@ def ramp(x):
 def profile_for(arm, objects):
     counts = {o.name:len(o.data.vertices) for o in objects if o.type=='MESH'}
     if all(counts.get(k)==n for k,n in [('Pleats',8210),('Leg.L',4577),('Leg.R',3944),
-                                       ('Pullover',9420),('Little ghost',1864),('Ghost',485)]):
+                                       ('Pullover',9420),('Little ghost',1864),('Ghost',485),('Sleeve.L',4106),('Sleeve.R',4034),('Hair.L',8245),('Hair.R',11619)]):
         if all(k in arm.data.bones for k in ('SkirtFront.L','SkirtFront.R','UpperLeg.L','UpperLeg.R')):
             return 'pleated'
     if counts.get('Fighter')==125057 and all(k in arm.data.bones for k in ('Coat','Elbow_L','Elbow_R','Hair')):
@@ -90,6 +90,19 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto", dynamic=False):
         return {prefix+str(i):1-(t-i),prefix+str(i+1):t-i}
 
     if profile=='pleated':
+        if dynamic:
+            # Spread elbow bending over a sleeve-length interval. A sharp
+            # switch at the inner elbow folds distant triangles together.
+            for side,suffix in [('Left','L'),('Right','R')]:
+                upper,lower = [mapping[side+k] for k in ('Arm','ForeArm')]
+                a,b,c = [world@arm.data.bones[mapping[side+k]].head_local
+                         for k in ('Arm','ForeArm','Hand')]
+                axis = ((b-a).normalized()+(c-b).normalized()).normalized()
+                span = (c-a).length*.37
+                def sleeve(x,y,z,index):
+                    w = ramp(.5+(Vector((x,y,z))-b).dot(axis)/(2*span))
+                    return {upper:1-w,lower:w}
+                apply_weights(bpy.data.objects['Sleeve.'+suffix],sleeve)
         def pleat(x,y,z,i):
             w = .5+(ramp(.5+x/.276)-.5)*(.62+.38*ramp((.794-z)/.062))
             return {k:v*t for suffix,t in [('L',w),('R',1-w)]
@@ -133,9 +146,12 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto", dynamic=False):
                 w = ramp((.565-z)/.068)
                 return {**{k:v*(1-front)*w for k,v in data.items()},
                         'Apron':front*(1-bow)*w,'Tassel':front*bow*w}
-            if part in (2,3,4,5,19,20,21,22) and z<.54:
+            if part in (2,3,4,5,19,20,21,22) and z<(.56 if dynamic else .54):
                 side = 'Left' if x>0 else 'Right'
                 w = ramp((.54-z-.5*max(0,abs(x)-.196))/.117)
+                if dynamic:
+                    # Keep cuff decorations on the same curve as the sleeve.
+                    w = min(1.,max(0.,(.56-z)/.19))
                 bottom = ramp((.451-z)/.13)
                 return {side+'Silk0':w*(1-bottom),side+'Silk1':w*bottom} if w>.001 else None
         inverse = obj.matrix_world.inverted()
@@ -284,4 +300,9 @@ def bake_clothing(arm, objects, mapping, fps, fabric="auto", dynamic=False):
                     offset = axis*(sign*(.030-.016*i))
                     place(side+'Silk'+str(i),pivot(anchor,rot,offset)@arm_delta)
     scene.frame_set(scene.frame_start)
-    return {'simulation':driver.stats() if dynamic else None,'status':'baked','profile':profile,'controls':list(bones),'fabric':fabric}
+    simulation = None
+    if dynamic:
+        from clearance import fit_clearance
+        simulation = driver.stats()
+        simulation["hair_clearance_mm"] = fit_clearance(arm,profile,fps)
+    return {'simulation':simulation,'status':'baked','profile':profile,'controls':list(bones),'fabric':fabric}
