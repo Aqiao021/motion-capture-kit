@@ -5,11 +5,12 @@ from pathlib import Path
 from math import pi, sin, cos
 
 folder = Path(sys.argv[-1]).resolve()
+relay = '--relay' in sys.argv
 clash = folder.name=='clash'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 s = bpy.context.scene
 s.render.fps = 30
-s.frame_start,s.frame_end = 1,91 if clash else 130
+s.frame_start,s.frame_end = 1,282 if relay else 91 if clash else 130
 s.world = bpy.data.worlds.new('Studio')
 s.world.color = (.54,.60,.69)
 
@@ -106,15 +107,40 @@ for i,name in enumerate('AB'):
         shell(upper,(.142*sign,0,0),(.151,.057,.058),dark,.8,0)
         shell(upper,(.142*sign,0,0),(.069,.063,.064),light,.53,0)
         shell(lower,(0,0,0),(.063,.061,.061),black)
-        shell(lower,(.127*sign,0,0),(.106,.066,.066),color,.62,0,-sign*.15)
-        shell(lower,(.194*sign,0,0),(.019,.067,.067),light,.45,0)
-        shell(hand,(0,0,0),(.061,.058,.057),dark,.65)
+        shell(lower,(.127*sign,0,0),((.092,.058,.058) if relay else (.106,.066,.066)),color,.62,0,-sign*.15)
+        shell(lower,(.194*sign,0,0),((.016,.049,.049) if relay else (.019,.067,.067)),light,.45,0)
+        if relay:
+            shell(lower,(.228*sign,0,0),(.033,.032,.032),black,.76,0)
+            shell(hand,(0,0,0),(.023,.018,.022),dark,.78)
+            shell(hand,(.043*sign,0,0),(.046,.017,.042),dark,.6)
+            shell(hand,(.044*sign,.016,0),(.033,.006,.033),color,.55)
+            for digit in ('Index','Middle','Ring','Pinky','Thumb'):
+                for j,length in enumerate((.035,.025,.02),1):
+                    bone = hand+digit+str(j)
+                    length *= {'Middle':1.08,'Pinky':.81}.get(digit,1.)
+                    shell(bone,(sign*length*.5,0,0),(length*.55,.009,.009),
+                          light if j==1 else black,.74,0)
+        else:
+            shell(hand,(0,0,0),(.061,.058,.057),dark,.65)
         if clash and ((i==0 and sign==-1) or (i==1 and sign==1)):
             shell(hand,(0,.036,0),(.023,.167,.023),black,.53)
             shell(hand,(0,.131,0),(.069,.014,.047),alloy,.46)
             shell(hand,(0,.468,0),(.021,.338,.034),color,.42)
             shell(hand,(-.02,.49,0),(.004,.282,.009),led,.43)
             shell(hand,(0,.782,0),(.022,.024,.035),light,.51)
+    if relay:
+        for sign in [-1,1]:
+            shell('Hips',(sign*.143,.075,-.059),(.034,.023,.04),alloy,.57)
+        for prefix in ('SashL','SashR','Plume'):
+            hair = prefix=='Plume'
+            length = .054 if hair else .055
+            for j in range(6):
+                bone = prefix+str(j)
+                w = (.032 if hair else .033)*(1-.1*j if hair else (.52 if j==0 else 1-.035*j))
+                shell(bone,(0,-length*.48,0),(.013 if hair else .007,length*.61,w),
+                      alloy if hair else (yellow if j==4 else color),.48)
+                if not hair:
+                    shell(bone,(0,-length*.45,w*.8),(.008,length*.58,.004),light,.48)
     mesh = bpy.data.meshes.new('Suit'+name)
     mesh.from_pydata(vertices,[],faces)
     mesh.update()
@@ -131,6 +157,17 @@ for i,name in enumerate('AB'):
     suit.modifiers.new('Armature','ARMATURE').object = arm
     rigs.append((arm,suit))
 
+if relay:
+    import numpy as np
+    staff = np.load(folder/'staff.npy')
+    bpy.ops.mesh.primitive_cylinder_add(vertices=32,radius=.012,depth=.644,rotation=(0,pi/2,0))
+    rod = bpy.context.object
+    rod.name = 'Staff'
+    rod.data.materials.append(yellow)
+    for f,(x,y,z) in enumerate(staff,1):
+        rod.location = x,-z,y
+        rod.keyframe_insert('location',frame=f)
+
 def inspect():
     from mathutils.bvhtree import BVHTree
     import numpy as np
@@ -140,6 +177,23 @@ def inspect():
         names = [suit.vertex_groups[suit.data.vertices[vs[0]].groups[0].group].name for vs in faces]
         data.append((suit,faces,names))
     contacts = {}
+    extras = {}
+    groups = []
+    for suit,faces,names in data:
+        labels_i = [suit.vertex_groups[v.groups[0].group].name for v in suit.data.vertices]
+        groups.append({key:np.array([j for j,k in enumerate(labels_i) if k.startswith(key)])
+                       for key in ('LeftHand','RightHand','Plume','SashL','SashR')})
+    parts = []
+    for suit,faces,names in data:
+        def group(k):
+            for prefix in ('Plume','SashR','SashL','LeftHand','RightHand'):
+                if k.startswith(prefix):
+                    return prefix
+            return k
+        blocks = {}
+        for face,k in zip(faces,names):
+            blocks.setdefault(group(k),[]).append(face)
+        parts.append({k:(np.unique(v),v) for k,v in blocks.items()})
     gaps = {}
     labels = np.array([data[0][0].vertex_groups[v.groups[0].group].name for v in data[0][0].data.vertices])
     low = [[],[]]
@@ -155,10 +209,41 @@ def inspect():
             pts = pts.reshape(-1,3)@m[:3,:3].T+m[:3,3]
             v = pts[:,2].argmin()
             low[i].append((round(float(pts[v,2]),5),f,suit.vertex_groups[suit.data.vertices[int(v)].groups[0].group].name))
+            if relay:
+                for key in ('LeftHand','RightHand'):
+                    ids = groups[i][key]
+                    sample = pts[ids]
+                    v = sample-np.array(rod.location)
+                    radius = np.hypot(v[:,1],v[:,2])
+                    if np.any((abs(v[:,0])<.322)&(radius<.0119)):
+                        for bone in set(suit.vertex_groups[suit.data.vertices[int(idx)].groups[0].group].name
+                                        for idx in ids[(abs(v[:,0])<.322)&(radius<.0119)]):
+                            extras.setdefault(str(i)+bone+'Rod',[]).append(f)
+                bounds = {k:(pts[idx].min(0),pts[idx].max(0)) for k,(idx,_) in parts[i].items()}
+                cache = {}
+                def body(k):
+                    if k not in cache:
+                        idx,fs = parts[i][k]
+                        cache[k] = BVHTree.FromPolygons(pts[idx].tolist(),np.searchsorted(idx,fs).tolist())
+                    return cache[k]
+                for k in groups[i]:
+                    for other in parts[i]:
+                        if other==k or other==k.replace('Hand','ForeArm') or (k.startswith('Sash') and other=='Hips') or (k=='Plume' and other=='Head'):
+                            continue
+                        if np.any(bounds[k][1]<bounds[other][0]) or np.any(bounds[other][1]<bounds[k][0]):
+                            continue
+                        if body(k).overlap(body(other)):
+                            extras.setdefault(str(i)+k+'/'+other,[]).append(f)
             if i==0:
                 red = pts
             trees.append(BVHTree.FromPolygons(pts.tolist(),faces))
-        if not clash and 19 <= f <= 50:
+        if relay:
+            tool = BVHTree.FromPolygons([rod.matrix_world@v.co for v in rod.data.vertices],
+                                        [tuple(p.vertices) for p in rod.data.polygons])
+            for idx,tree in enumerate(trees):
+                for k in {data[idx][2][a] for a,b in tree.overlap(tool)}:
+                    extras.setdefault(str(idx)+k+'/Staff',[]).append(f)
+        if not relay and not clash and 19 <= f <= 50:
             for limb in ('LeftHand','RightHand','RightLeg'):
                 dist = min(trees[1].find_nearest(v)[3] for v in red[labels==limb])
                 gaps.setdefault(limb,[]).append((dist,f))
@@ -168,11 +253,14 @@ def inspect():
     print('CONTACTS',contacts)
     print('GROUND',min(low[0]),min(low[1]))
     print('BELOW',[(y,f,k) for row in low for y,f,k in row if y<-.002][:15])
-    (folder/'surfaces.json').write_text(json.dumps(dict(gaps=gaps,overlap=contacts,ground=low),indent=2))
+    (folder/'surfaces.json').write_text(json.dumps(dict(extra=extras,gaps=gaps,overlap=contacts,ground=low),indent=2))
     s.frame_set(1)
 
 
-inspect()
+if '--quick' not in sys.argv:
+    inspect()
+if '--audit' in sys.argv:
+    sys.exit(0)
 s.frame_set(1)
 bpy.ops.mesh.primitive_plane_add(size=200)
 bpy.context.object.data.materials.append(mat('Mat',(.62,.693,.766)))
@@ -187,8 +275,8 @@ for j in range(32):
 bpy.ops.object.camera_add(location=(-6,1.21,2.35))
 s.camera = c = bpy.context.object
 c.data.type = 'ORTHO'
-c.data.ortho_scale = 4.72 if clash else 4.11
-c.rotation_euler = (Vector((0,0 if clash else -.38,1.04 if clash else .785))-c.location).to_track_quat('-Z','Y').to_euler()
+c.data.ortho_scale = 4.72 if clash else 4.46 if relay else 4.11
+c.rotation_euler = (Vector((0,0 if clash or relay else -.38,1.04 if clash else .855 if relay else .785))-c.location).to_track_quat('-Z','Y').to_euler()
 s.render.engine = 'BLENDER_WORKBENCH'
 s.display.shading.light = 'STUDIO'
 s.display.shading.color_type = 'MATERIAL'
@@ -206,6 +294,8 @@ s.render.image_settings.file_format = 'JPEG'
 s.render.image_settings.quality = 97
 if '--sample' in sys.argv:
     frames = (1,12,23,32,45,52,58,62,69,78) if clash else (1,20,38,46,51,57,64,78,95,107)
+    if relay:
+        frames = (1,18,30,45,55,64,96,140,188,220)
     for j,f in enumerate(frames):
         s.frame_set(f)
         s.render.filepath = str(folder/('pose%d.jpg'%j))

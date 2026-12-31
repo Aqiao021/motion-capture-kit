@@ -209,3 +209,19 @@ foreach ($clip in "clash","sweep") {
 ```
 
 每段可打开 Lab.blend 编辑，或导入 Lab.glb。单独用 A.bvh 和 B.bvh 时保留世界位移和共同起始帧。metrics.json 记录脚踝目标误差和棍轴距离（米）。surfaces.json 记录逐帧双方三角面相交、最低点及接触时段的顶点到对方表面距离采样。verified.json 记录 GLB 回读关节位置误差（毫米）。不检查同一角色内部、帧间穿越或更换外形后的碰撞。
+
+## 双人夺棍与反夺
+
+训练样例共 282 帧，30 fps。两次扫腿中间有换步和攻守交换。每人 51 个身体及手指关节，另有 18 个腰带和头盔尾饰关节。双手共享短棍坐标，握持期间固定握点，松手时独立打开拇指和四指。骨盆、躯干、颈部使用分时角速度冲量，四肢用 IK 补偿。饰带用 Verlet 积分、骨长约束、地面和身体代理碰撞。动作节拍由程序编排，未接入视频自动识别、实时全身刚体或通用布料求解。
+
+在仓库根目录运行，需安装项目依赖和 Blender 5.3，输出目录请用新路径。
+
+```powershell
+python -m unittest test_relay
+python checks/relay.py output/counter
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --relay output/counter
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/verify_relay.py -- output/counter
+blender -b --factory-startup --disable-autoexec output/counter/Lab.blend --python-exit-code 1 --python checks/relay_detail.py
+```
+
+Lab.blend 为可编辑场景，Lab.glb 保留两套骨架和独立的 Staff 动画。单独的 BVH 不含短棍，须保留根位移。view 是全景，detail 是两个交接片段的特写。surfaces.json 记录双方表面相交、短棍接触穿插、每帧最低点和局部自碰撞。自检只覆盖手、腰带和尾饰与非连接部位，不覆盖指间、帧间或换装后的穿插。verified.json 记录 GLB 回读的关节与棍心位置误差，单位为毫米。
