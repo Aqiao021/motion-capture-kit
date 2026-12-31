@@ -225,3 +225,18 @@ blender -b --factory-startup --disable-autoexec output/counter/Lab.blend --pytho
 ```
 
 Lab.blend 为可编辑场景，Lab.glb 保留两套骨架和独立的 Staff 动画。单独的 BVH 不含短棍，须保留根位移。view 是全景，detail 是两个交接片段的特写。surfaces.json 记录双方表面相交、短棍接触穿插、每帧最低点和局部自碰撞。自检只覆盖手、腰带和尾饰与非连接部位，不覆盖指间、帧间或换装后的穿插。verified.json 记录 GLB 回读的关节与棍心位置误差，单位为毫米。
+
+## 双短棍 · 力度训练
+
+142 帧，30 fps。第 23、41、65、103 帧依次为下劈、反撩、反攻和腾空重劈。骨盆提前两帧转动，握棍手在交锋时停一帧，头部和躯干跟随反震，末段蓝方连续退步。训练动作按关键帧和 IK 编排，速度是相邻帧的棍尖位移除以帧时长，不能作为真实受力测量。两棍轴线按半径 17 毫米预留 3 毫米间隔。碰撞和自检范围同上，短棍绑定在手上，未做握棍手内部的指棍碰撞测试。
+
+```powershell
+python -m unittest test_strike
+python checks/strike.py output/strike
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike output/strike
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/verify_relay.py -- output/strike
+blender -b --factory-startup --disable-autoexec output/strike/Lab.blend --python-exit-code 1 --python checks/strike_close.py
+python checks/strike_foley.py output/strike
+```
+
+使用新输出目录。view 按 30 fps，close 按 15 fps 顺序拼接，配套 Strike.wav 为逐帧同步的合成音效。交锋记录见 impacts.json。火花只出现在近景回放。

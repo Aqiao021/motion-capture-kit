@@ -5,12 +5,13 @@ from pathlib import Path
 from math import pi, sin, cos
 
 folder = Path(sys.argv[-1]).resolve()
-relay = '--relay' in sys.argv
+strike = '--strike' in sys.argv
+relay = '--relay' in sys.argv or strike
 clash = folder.name=='clash'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 s = bpy.context.scene
 s.render.fps = 30
-s.frame_start,s.frame_end = 1,282 if relay else 91 if clash else 130
+s.frame_start,s.frame_end = 1,142 if strike else 282 if relay else 91 if clash else 130
 s.world = bpy.data.worlds.new('Studio')
 s.world.color = (.54,.60,.69)
 
@@ -112,6 +113,12 @@ for i,name in enumerate('AB'):
         if relay:
             shell(lower,(.228*sign,0,0),(.033,.032,.032),black,.76,0)
             shell(hand,(0,0,0),(.023,.018,.022),dark,.78)
+            if strike and ((i==0 and sign<0) or (i==1 and sign>0)):
+                x = .054*sign
+                shell(hand,(x,-.03,.006),(.012,.012,.123),black,.37,2)
+                shell(hand,(x,-.03,.11),(.035,.035,.013),yellow,.37,2)
+                shell(hand,(x,-.03,.465),(.017,.017,.34),color,.22,2)
+                shell(hand,(x,-.03,.779),(.017,.017,.026),yellow,.25,2)
             shell(hand,(.043*sign,0,0),(.046,.017,.042),dark,.6)
             shell(hand,(.044*sign,.016,0),(.033,.006,.033),color,.55)
             for digit in ('Index','Middle','Ring','Pinky','Thumb'):
@@ -157,7 +164,7 @@ for i,name in enumerate('AB'):
     suit.modifiers.new('Armature','ARMATURE').object = arm
     rigs.append((arm,suit))
 
-if relay:
+if relay and not strike:
     import numpy as np
     staff = np.load(folder/'staff.npy')
     bpy.ops.mesh.primitive_cylinder_add(vertices=32,radius=.012,depth=.644,rotation=(0,pi/2,0))
@@ -210,7 +217,7 @@ def inspect():
             v = pts[:,2].argmin()
             low[i].append((round(float(pts[v,2]),5),f,suit.vertex_groups[suit.data.vertices[int(v)].groups[0].group].name))
             if relay:
-                for key in ('LeftHand','RightHand'):
+                for key in (() if strike else ('LeftHand','RightHand')):
                     ids = groups[i][key]
                     sample = pts[ids]
                     v = sample-np.array(rod.location)
@@ -237,7 +244,7 @@ def inspect():
             if i==0:
                 red = pts
             trees.append(BVHTree.FromPolygons(pts.tolist(),faces))
-        if relay:
+        if relay and not strike:
             tool = BVHTree.FromPolygons([rod.matrix_world@v.co for v in rod.data.vertices],
                                         [tuple(p.vertices) for p in rod.data.polygons])
             for idx,tree in enumerate(trees):
@@ -263,8 +270,8 @@ if '--audit' in sys.argv:
     sys.exit(0)
 s.frame_set(1)
 bpy.ops.mesh.primitive_plane_add(size=200)
-bpy.context.object.data.materials.append(mat('Mat',(.62,.693,.766)))
-ink = mat('Court',(.225,.31,.40))
+bpy.context.object.data.materials.append(mat('Mat',(.27,.327,.39) if strike else (.62,.693,.766)))
+ink = mat('Court',(.61,.53,.38) if strike else (.225,.31,.40))
 for r in (1.887,1.904,.38):
     bpy.ops.mesh.primitive_torus_add(major_radius=r,minor_radius=.004,major_segments=180,minor_segments=6)
     bpy.context.object.data.materials.append(ink)
@@ -275,8 +282,8 @@ for j in range(32):
 bpy.ops.object.camera_add(location=(-6,1.21,2.35))
 s.camera = c = bpy.context.object
 c.data.type = 'ORTHO'
-c.data.ortho_scale = 4.72 if clash else 4.46 if relay else 4.11
-c.rotation_euler = (Vector((0,0 if clash or relay else -.38,1.04 if clash else .855 if relay else .785))-c.location).to_track_quat('-Z','Y').to_euler()
+c.data.ortho_scale = 5.14 if strike else 4.72 if clash else 4.46 if relay else 4.11
+c.rotation_euler = (Vector((0,0 if clash or relay else -.38,1.21 if strike else 1.04 if clash else .855 if relay else .785))-c.location).to_track_quat('-Z','Y').to_euler()
 s.render.engine = 'BLENDER_WORKBENCH'
 s.display.shading.light = 'STUDIO'
 s.display.shading.color_type = 'MATERIAL'
@@ -296,6 +303,8 @@ if '--sample' in sys.argv:
     frames = (1,12,23,32,45,52,58,62,69,78) if clash else (1,20,38,46,51,57,64,78,95,107)
     if relay:
         frames = (1,18,30,45,55,64,96,140,188,220)
+    if strike:
+        frames = (11,21,23,35,41,65,69,98,103,111)
     for j,f in enumerate(frames):
         s.frame_set(f)
         s.render.filepath = str(folder/('pose%d.jpg'%j))

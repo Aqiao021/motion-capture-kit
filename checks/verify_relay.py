@@ -1,4 +1,4 @@
-"""Re-import the two rigs and the common prop, compare all joints in world space."""
+"""Re-import the rigs and optional common prop, compare all joints in world space."""
 import json
 import sys
 from pathlib import Path
@@ -11,9 +11,13 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.fps = 30
 bpy.ops.import_scene.gltf(filepath=str(folder/'Lab.glb'))
-staff = np.load(folder/'staff.npy')
+shared = (folder/'staff.npy').exists()
+if shared:
+    staff = np.load(folder/'staff.npy')
+else:
+    assert (folder/'impacts.json').exists()
 report = {}
-for name in ('A','B','Staff'):
+for name in (('A','B','Staff') if shared else ('A','B')):
     obj = bpy.data.objects[name]
     actual = []
     if name!='Staff':
@@ -22,7 +26,7 @@ for name in ('A','B','Staff'):
         expected = np.stack([points[k] for k in points.files],axis=1)
     else:
         expected = staff[:,None]
-    for f in range(1,len(staff)+1):
+    for f in range(1,len(expected)+1):
         scene.frame_set(f)
         if name=='Staff':
             actual.append([tuple(obj.matrix_world.translation)])
@@ -36,4 +40,4 @@ d = json.loads((folder/'surfaces.json').read_text())
 assert not d['overlap'],d['overlap']
 assert not d['extra'],d['extra']
 assert all(min(row)[0]>=-.0001 for row in d['ground'])
-(folder/'verified.json').write_text(json.dumps(dict(frames=len(staff),max_error_mm=report),indent=2))
+(folder/'verified.json').write_text(json.dumps(dict(frames=len(expected),max_error_mm=report),indent=2))
