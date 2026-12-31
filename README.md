@@ -192,3 +192,20 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python ch
 ```
 
 在输出目录中打开 Duel.blend 或 Duel.glb。双人场景已经放好双方朝向与间距。游戏使用 `exchange.json` 的 events，按 (frame − 1) / 30 换算为秒。它只收录指定接触窗口内拳部顶点到目标表面距离不超过 6 毫米、偏差不超过两帧的事件。若两人蒙皮网格任何一帧相交，验收脚本会报错。检测按离散帧进行。反应在离线编排时生成，实时使用时应在确认接触后调用 strike，并每帧调用 advance，避免重复叠加烘焙反应。
+
+## 双人训练场 · 兵器交锋与扫腿起身
+
+两套原创训练甲共用 30 fps 时间轴。clash 第 22–25、62–66 帧是地面和腾空交锋，sweep 第 45 帧扫腿、第 61 帧落地，之后双手撑地起身。动作由编排、两段式 IK、重力轨迹和头部反震叠加生成。reaction.Recoil 支持逐步输入局部角速度增量，按秒积分，保留上次冲量。接触时机为预设，未做真人视频识别、全身布娃娃或布料求解。手套为整体外壳。
+
+安装项目依赖并把 Blender 加入 PATH 后，在仓库根目录用 PowerShell 执行以下命令。输出目录需为新目录。已在 Blender 5.3.1 测试。
+
+```powershell
+python -m unittest test_stunt
+python checks/stunt.py output/stunts
+foreach ($clip in "clash","sweep") {
+    blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- "output/stunts/$clip"
+    blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/verify_stunt.py -- "output/stunts/$clip"
+}
+```
+
+每段可打开 Lab.blend 编辑，或导入 Lab.glb。单独用 A.bvh 和 B.bvh 时保留世界位移和共同起始帧。metrics.json 记录脚踝目标误差和棍轴距离（米）。surfaces.json 记录逐帧双方三角面相交、最低点及接触时段的顶点到对方表面距离采样。verified.json 记录 GLB 回读关节位置误差（毫米）。不检查同一角色内部、帧间穿越或更换外形后的碰撞。
