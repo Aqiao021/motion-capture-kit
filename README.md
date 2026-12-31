@@ -172,3 +172,23 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python ch
 预览适用于朝 Blender 负 Y 方向的角色。拳靶根据第 21、33 帧的双拳伸展位置预先摆放，此后只沿单轴运动。每帧读取圆形靶面范围内的手部蒙皮顶点，推动弹簧阻尼模型。输出为 `pad/` 图片序列和 `impact.json`。接触速度是表面采样值，不能换算为真实打击力。靶子没有反向驱动角色，也没有写入角色 GLB。连招的关键帧节奏调整仅用于演示，真人视频保留源时间轴。
 
 GitHub Actions 的 Blender to Godot 工作流会上传 `power-combo`。其中 PadTest.mp4 展示公开测试骨架的常速和三分之一速近景，motion.bvh 与 character.blend 保留完整连招。测试模型由程序生成，不包含私人角色。复现视频的命令见 `.github/workflows/playback.yml`。云端参考渲染使用 --blend 从烘焙工程读取网格。对自己的角色运行时不使用 `--fixture`，以保留原有材质。
+
+## 双人对练与游戏事件
+
+`checks/duel.py` 生成两条面向各自正前方、30 fps、169 帧的原创动作。A 先试探，B 格挡后遭到追击，B 回击，A 退步后再连续两拳。双方共享第 1 帧，角色索引 0 为 A，1 为 B。每次尝试都先估算源骨架中指根沿前向的峰值速度（米每秒），再用 `exchange.Exchange` 叠加双方沿各自后方的速度。格挡时出拳方反震更大，直接受击时防守方后仰更明显。躯干按阻尼弹簧恢复，换脚和撤步按编排落地。速度系数为动画参数，不代表真实质量或打击力。
+
+以下命令用于 Windows PowerShell。BVH 可以独立生成。完整双人预览和检测按同款 Ink 百褶裙角色的骨名、网格和比例校准，需要自备模型，使用 Blender 5.3 测试。不同模型需要修改 `checks/arena.py` 的区域映射和 `checks/duel.py` 的距离参数。
+
+```powershell
+python checks/duel.py output/duel
+foreach ($actor in 'A','B') {
+    blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python blender_export.py -- "output/duel/$actor/motion.bvh" 30 "Ink.glb"
+    blender -b --factory-startup --disable-autoexec "output/duel/$actor/character.blend" --python-exit-code 1 --python checks/sole.py
+}
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/arena.py -- --audit output/duel
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/arena.py -- --pairs output/duel
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/arena.py -- output/duel
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/verify_duel.py -- output/duel
+```
+
+在输出目录中打开 Duel.blend 或 Duel.glb。双人场景已经放好双方朝向与间距。游戏使用 `exchange.json` 的 events，按 (frame − 1) / 30 换算为秒。它只收录指定接触窗口内拳部顶点到目标表面距离不超过 6 毫米、偏差不超过两帧的事件。若两人蒙皮网格任何一帧相交，验收脚本会报错。检测按离散帧进行。反应在离线编排时生成，实时使用时应在确认接触后调用 strike，并每帧调用 advance，避免重复叠加烘焙反应。
