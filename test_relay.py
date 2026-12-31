@@ -10,10 +10,22 @@ class RelayTests(unittest.TestCase):
     def setUpClass(cls):
         tracks, cls.staff = stage()
         cls.world = []
+        cls.turns = []
         for i,track in enumerate(tracks):
             root,q = solve(i,*track,cls.staff)
             rig = accessories(root,q,i)
+            world = {}
+            for k,(parent,*_) in rig.items():
+                world[k] = world[parent]*q[k] if parent else q[k]
+                for rotation in (world[k],q[k]):
+                    step = rotation[1:]*rotation[:-1].inv()
+                    cls.turns.append((k,np.degrees(step.magnitude()).max()))
             cls.world.append(forward(root,q,rig))
+
+    def test_no_single_frame_flips(self):
+        for k,peak in self.turns:
+            limit = 40 if k.endswith('Hand') else 85
+            self.assertLess(peak,limit,k)
 
     def test_grip(self):
         for i,p in enumerate(self.world):

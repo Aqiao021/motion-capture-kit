@@ -124,7 +124,7 @@ def solve(actor,root,q,original,feet,staff):
         q[side+'ForeArm'] = swing(axis,upper.inv().apply(wrist-elbow))
         fore = upper*q[side+'ForeArm']
         grip = R.from_euler('Y',-s*90,degrees=True)
-        palm = R.from_euler('Y',-s*196,degrees=True)
+        palm = R.from_euler('Y',-s*12,degrees=True)
         absolute = blend(blend(fore,grip,bind),palm,down)
         q[side+'Hand'] = fore.inv()*absolute
         pressure = .12+.75*(1-ease((t-3)/8))*(1-ease((f-46)/9))
@@ -158,13 +158,13 @@ def stream(anchor,sign,length,count,centers,radii,wind):
         for sub in range(4):
             pin = a if not i else anchor[i-1]+(a-anchor[i-1])*(sub+1)/4
             prev = nodes.copy()
-            nodes += .965*(nodes-old)+wind/(4*FPS)**2
+            nodes += .916*(nodes-old)+wind/(4*FPS)**2
             old = prev
             nodes[0] = pin
             for j in range(1,count+1):
                 v = nodes[j]-nodes[j-1]
                 if j>1:
-                    v = .68*v+.32*(nodes[j-1]-nodes[j-2])
+                    v = .58*v+.42*(nodes[j-1]-nodes[j-2])
                 v[0] = sign*max(v[0]*sign,(pin[0]-nodes[j-1,0])*sign)
                 v[1] = max(v[1],.025-nodes[j-1,1])
                 if nodes[j-1,1] < .025+length:
@@ -178,9 +178,16 @@ def stream(anchor,sign,length,count,centers,radii,wind):
                         break
                     v += delta[idx]*(depth[idx]+.002)/max(.0001,radii[idx]-depth[idx])
                 v = length*v/max(1e-9,np.linalg.norm(v))
+                # Limit the angular velocity per substep before ground projection.
+                prior = prev[j]-prev[j-1]
+                prior *= length/max(np.linalg.norm(prior),1e-8)
+                step = v-prior
+                v = prior+step*min(1.,.152*length/max(np.linalg.norm(step),1e-8))
+                v *= length/np.linalg.norm(v)
                 if nodes[j-1,1]+v[1]<.046:
                     v[1] = .046-nodes[j-1,1]
-                    v[0] = sign*np.sqrt(max(0,length**2-v[1]**2-v[2]**2))
+                    horizontal = np.hypot(v[0],v[2])
+                    v[[0,2]] *= np.sqrt(max(0,length**2-v[1]**2))/max(1e-8,horizontal)
                 nodes[j] = nodes[j-1]+v
         if tick>=0:
             frames.append(nodes.copy())
@@ -224,7 +231,15 @@ def accessories(root,q,actor):
             if j==count-1:
                 rig[key] += ((0,-step,0),)
             direction = chain[:,j+1]-chain[:,j]
-            orient = swing([0,-1,0],direction)
+            # Transport the previous basis instead of resetting twist near +Y.
+            d = direction/step
+            cross = np.cross(d[:-1],d[1:])
+            scalar = 1+np.sum(d[:-1]*d[1:],axis=1)
+            turns = R.from_quat(np.column_stack((cross,scalar)))
+            frames = [swing([0,-1,0],direction[:1])[0]]
+            for turn in turns:
+                frames.append(turn*frames[-1])
+            orient = R.concatenate(frames)
             q[key] = rot.inv()*orient
             parent,rot,offset = key,orient,(0,-step,0)
     order = {}
