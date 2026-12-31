@@ -31,6 +31,12 @@ for actor in 'AB':
 surface = json.loads((folder/'surfaces.json').read_text())
 assert not surface['overlap'],surface['overlap']
 assert all(min(row)[0]>=-.0001 for row in surface['ground'])
+if folder.name=='sweep':
+    floor,frame,bone = surface['ground'][1][60]
+    assert frame==61 and bone=='Hips' and abs(floor)<.002
+    for side in ('Left','Right'):
+        hand = np.load(folder/'B.npz')[side+'Hand'][64:87]
+        assert np.linalg.norm(hand-hand[0],axis=1).max()<.001
 for samples in surface['gaps'].values():
     assert min(samples)[0]<.012
 (folder/'verified.json').write_text(json.dumps(report,indent=2))

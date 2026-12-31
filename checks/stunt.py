@@ -85,8 +85,11 @@ def pose(clip,blue):
         h[50:66] = flight(t[50:66],50,65,.89,.86)
         z[50:66] = np.linspace(-1.01,-.70,16)
     if fall:
-        h[50:61] = flight(t[50:61],50,60,.88,.139)
+        h[50:61] = flight(t[50:61],50,60,.88,.099)
         z[50:61] = np.linspace(-.536,-1.04,11)
+        # Fit the rigid pelvis shell to the mat, retaining the first rebound.
+        h[61:] -= np.interp(t[61:],[61,63,68,74,83,93,100],
+                             [.036,.023,.041,.025,.025,.01,0])
         h += .014*np.exp(-.23*np.maximum(t-60,0))*np.maximum(0,np.sin((t-60)*.89))*(t>=60)
     x = .035*np.sin(.195*t)
     if clip=='sweep':
@@ -133,7 +136,7 @@ def pose(clip,blue):
                      (66,.065,-.526),(72,.146,-.681),(78,.065,-.875),(129,.065,-.875)])
         else:
             feet = ([(0,.065,-.58),(7,.065,-.58),(13,.156,-.45),(19,.065,-.317),
-                     (43,.065,-.317),(49,.294,-.055),(55,.601,-.222),(61,.701,-.448),
+                     (43,.065,-.317),(49,.294,-.055),(55,.601,-.222),(61,.696,-.448),
                      (68,.351,-.360),(75,.065,-.456),(87,.065,-.456),(92,.13,-.543),
                      (98,.065,-.627),(129,.065,-.627)] if lead else
                     [(0,.065,-.943),(22,.065,-.943),(27,.13,-.789),(32,.065,-.629),
@@ -198,7 +201,11 @@ def pose(clip,blue):
             if blue:
                 hz -= .023*(pulse(10,18)-pulse(50,55))
                 hz -= .009*(pulse(17,20)-pulse(22,25))+.016*(pulse(45,47)-pulse(49,53))
-            hand = np.column_stack((s*(.192+.19*flat),hy,hz))
+            reach = flat
+            if blue:
+                reach = pulse(43,60)-pulse(90,107)
+                hy += .076*pulse(86,94)*(1-pulse(94,103))
+            hand = np.column_stack((s*(.192+.19*reach),hy,hz))
             hand[:,1] += (-s if blue else s)*.044*(1-flat)*(1-pulse(50,60) if blue else 1)
         elbow_pole = np.column_stack((s*(.54+.5*flat),-1+flat*2,-.55+flat))
         elbow,wrist = hinge(a,hand,elbow_pole,.29,.25)
