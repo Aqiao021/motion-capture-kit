@@ -105,6 +105,34 @@ def forward(pos, local, rig=RIG):
     return points
 
 
+def correct_crossings(t, points):
+    """Only correct isolated left/right label flips with bilateral length evidence."""
+    out, corrected = points.copy(), {}
+    for label,left,right,p,q in (("腕",[15,17,19,21],[16,18,20,22],13,14),
+                                  ("踝",[27,29,31],[28,30,32],25,26)):
+        joints = [left[0],right[0]]
+        tips = points[:,joints]
+        parents = points[:,[p,q]]
+        lengths = np.linalg.norm(tips-parents,axis=2)
+        valid = lengths[np.isfinite(lengths).all(1)]
+        if len(valid)<5:
+            continue
+        normal = np.median(valid,axis=0)
+        dt = np.diff(t)
+        for i in np.flatnonzero((dt[:-1]>0)&(dt[1:]>0)&(np.maximum(dt[:-1],dt[1:])<.06))+1:
+            if not (np.abs(lengths[i]-normal)>.13).all():
+                continue
+            swapped = tips[i,::-1]
+            if not (np.abs(np.linalg.norm(swapped-parents[i],axis=1)-normal)<.07).all():
+                continue
+            pred = tips[i-1]+(tips[i+1]-tips[i-1])*(dt[i-1]/(dt[i-1]+dt[i]))
+            if ((np.linalg.norm(pred-swapped,axis=1)<.09).all() and
+                    (np.linalg.norm(pred-tips[i],axis=1)>.23).all()):
+                out[i,left+right] = points[i,right+left]
+                corrected.setdefault(label,[]).append(int(i+1))
+    return out,corrected
+
+
 def solve(t, p, root, fps, smoothing, in_place, *, combat=False, foot_lock=False):
     t = np.asarray(t,dtype=float)
     if len(t)<2 or not np.isfinite(t).all() or np.any(np.diff(t)<=0):
@@ -114,6 +142,7 @@ def solve(t, p, root, fps, smoothing, in_place, *, combat=False, foot_lock=False
     t = t-t[0]
     end = t[-1]+np.median(np.diff(t))
     grid = np.arange(max(2,round(end*fps)))/fps
+    p,flips = correct_crossings(t,p) if combat else (p,{})
     p,spikes = remove_spikes(p) if combat else (p,{})
     valid = np.isfinite(p).all(axis=2)
     good = valid[:,CORE].all(axis=1) & np.isfinite(root).all(axis=1)
@@ -168,7 +197,7 @@ def solve(t, p, root, fps, smoothing, in_place, *, combat=False, foot_lock=False
     report = dict(input_frames=len(t), frames=len(grid), fps=fps, in_place=in_place,
                   smoothing=smoothing, lost_frames=(np.flatnonzero(~good)+1).tolist(),
                   interpolated_by_landmark=repaired,
-                  combat=combat, rejected_spikes=spikes, foot_lock=foot_lock, contacts=contacts,
+                  combat=combat, corrected_crossings=flips, rejected_spikes=spikes, foot_lock=foot_lock, contacts=contacts,
                   source_fps=round(1/float(step),2),
                   min_toe_height_m=round(float(np.min(floor)),4),
                   lowest_toe_frame=int(np.argmin(floor))+1)

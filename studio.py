@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from workbench import Editor, inspect_model, Reference, validate
 from capture import HERE, extract
 from skeleton import BONES, RIG, forward
 from fingers import EXTENDED
@@ -45,7 +46,7 @@ class Studio:
         self.root = root
         root.title("动作提取器  ·  Game Production Kit")
         root.minsize(800,660)
-        root.geometry("1010x725")
+        root.geometry("1220x780")
         root.columnconfigure(1,weight=1)
         root.rowconfigure(0,weight=1)
         self.events = queue.Queue()
@@ -74,7 +75,7 @@ class Studio:
         self.frameno = tk.StringVar(value="未导出")
         left = ttk.Frame(root,padding=14)
         left.grid(row=0,column=0,sticky="ns")
-        ttk.Label(left,text="视频动作提取",font=("Microsoft YaHei",17,"bold")).pack(anchor="w")
+        ttk.Label(left,text="动捕工作台",font=("Microsoft YaHei",17,"bold")).pack(anchor="w")
         ttk.Label(left,text="本地处理  /  21 或 51 骨骼  /  BVH · FBX").pack(anchor="w",pady=(3,5))
         for title,var in [("视频文件",self.video),("保存位置",self.output),
                           ("Blender 程序（可选，另存工程和 FBX）",self.blender),
@@ -84,8 +85,13 @@ class Studio:
             row.pack(fill="x")
             ttk.Entry(row,textvariable=var,width=32).pack(side="left",expand=True,fill="x")
             ttk.Button(row,text="浏览",width=6,command=lambda v=var:self.choose(v)).pack(side="right")
+        self.reference = None
+        self.edits = {}
+        self.rig_key = None
+        self.match = ttk.Button(left,text="检查角色骨架  /  手动匹配",command=self.scan)
+        self.match.pack(fill="x",pady=4)
         row = ttk.Frame(left)
-        row.pack(fill="x",pady=(16,8))
+        row.pack(fill="x",pady=(4,6))
         ttk.Label(row,text="输出帧率").pack(side="left")
         ttk.Combobox(row,textvariable=self.fps,width=5,state="readonly",
                      values=(24,25,30,50,60)).pack(side="left",padx=(8,18))
@@ -135,15 +141,19 @@ class Studio:
         ttk.Label(bar,textvariable=self.frameno,width=13,anchor="center").pack(side="right")
         self.slider = ttk.Scale(bar,from_=0,to=1,command=self.draw)
         self.slider.pack(fill="x",expand=True,padx=8)
-        self.canvas = tk.Canvas(right,bg="#12232e",highlightthickness=0)
-        self.canvas.pack(fill="both",expand=True)
+        self.panes = ttk.Panedwindow(right,orient="horizontal")
+        self.panes.pack(fill="both",expand=True)
+        self.source = tk.Canvas(self.panes,bg="#09151d",width=350,highlightthickness=0)
+        self.canvas = tk.Canvas(self.panes,bg="#12232e",width=350,highlightthickness=0)
+        self.panes.add(self.canvas,weight=1)
+        self.source.bind("<Configure>",self.draw)
         self.canvas.bind("<Configure>",self.draw)
         self.canvas.bind("<ButtonPress-1>",self.press)
         self.canvas.bind("<B1-Motion>",self.orbit)
         self.show3d = ttk.Button(right,text="在 Blender 中播放三维角色",state="disabled",command=self.view_mesh)
-        self.show3d.pack(fill="x",pady=3,before=self.canvas,side="bottom")
+        self.show3d.pack(fill="x",pady=3,before=self.panes,side="bottom")
         self.inspect = ttk.Button(right,text="跳到下一处待复核动作",state="disabled",command=self.review)
-        self.inspect.pack(fill="x",before=self.canvas,side="bottom")
+        self.inspect.pack(fill="x",before=self.panes,side="bottom")
         self.flags = {}
         self.root.after(100,self.poll)
         self.root.protocol("WM_DELETE_WINDOW",self.close)
@@ -186,6 +196,7 @@ class Studio:
         if self.busy:
             messagebox.showinfo("动作提取","请等待当前文件处理完毕。")
         else:
+            self.clear_video()
             self.root.destroy()
 
     def choose(self,var):
@@ -200,15 +211,64 @@ class Studio:
         if name:
             var.set(name)
 
+    def clear_video(self):
+        if self.reference:
+            self.reference.close()
+            self.reference = None
+            self.panes.forget(self.source)
+
+    def key(self):
+        f = Path(self.target.get())
+        return (str(f.resolve()),f.stat().st_mtime_ns,self.fingers.get() or self.skin.get())
+
+    def scan(self,run=False):
+        if not Path(self.blender.get()).is_file() or not Path(self.target.get()).is_file():
+            return messagebox.showwarning("角色匹配","请先选择 Blender 和已绑定的角色文件")
+        key = self.key()
+        self.busy = True
+        self.run.configure(state="disabled")
+        self.match.configure(state="disabled")
+        self.status.set("正在读取角色骨骼…")
+        blender = self.blender.get()
+        def worker():
+            try:
+                self.events.put(("rig",(key,inspect_model(blender,key[0]),run)))
+            except Exception as e:
+                self.events.put(("error",str(e)))
+        threading.Thread(target=worker,daemon=True).start()
+
+    def edit(self,key,bones,run):
+        if not Path(self.target.get()).is_file() or key!=self.key():
+            self.status.set("输入已变更，请重新匹配")
+            return
+        edits = self.edits if self.rig_key==key else {}
+        rig = EXTENDED if key[-1] else RIG
+        def accept(changes):
+            self.edits,self.rig_key = changes,key
+            count = len(validate(bones,changes,rig)[0])
+            self.status.set(f"角色匹配 {count} / {len(rig)} · 主骨与层级检查通过")
+            if run:
+                self.root.after_idle(self.start)
+        _,missing,invalid = validate(bones,edits,rig)
+        if run and not missing and not invalid:
+            accept(edits)
+        else:
+            self.status.set("请核对角色骨架后应用")
+            Editor(self.root,bones,edits,key[-1],accept)
+
     def start(self):
         if not Path(self.video.get()).is_file() or not self.output.get().strip():
             return messagebox.showwarning("缺少输入","请先选择视频文件和输出目录。")
         if self.blender.get() and not Path(self.blender.get()).is_file():
             return messagebox.showwarning("未找到 Blender","请选择 blender.exe，或清空此栏只导出 BVH。")
+        if self.target.get() and (not Path(self.target.get()).is_file() or self.key()!=self.rig_key):
+            return self.scan(True)
+        self.clip = self.video.get()
         args = (self.video.get(),self.output.get(),self.fps.get(),self.smooth.get(),
                 self.travel.get(),self.blender.get())
         options = dict(foot_lock=self.lock.get(),fingers=self.fingers.get(),
-                       combat=self.combat.get(),target=self.target.get())
+                       combat=self.combat.get(),target=self.target.get(),
+                       bone_overrides=self.edits if self.target.get() else None)
         if self.depth.get():
             try:
                 fov = float(self.fov.get())
@@ -232,6 +292,8 @@ class Studio:
         self.busy = True
         if self.playing:
             self.toggle()
+        self.clear_video()
+        self.match.configure(state="disabled")
         self.points = None
         self.draw()
         self.frameno.set("处理中")
@@ -256,6 +318,10 @@ class Studio:
                 continue
             self.busy = False
             self.run.configure(state="normal")
+            self.match.configure(state="normal")
+            if kind=="rig":
+                self.edit(*value)
+                continue
             if kind=="error":
                 self.frameno.set("未导出")
                 self.status.set("提取失败，请检查输入和模型文件。")
@@ -290,6 +356,12 @@ class Studio:
             with np.load(self.folder/"landmarks.npz") as data:
                 seconds = data["time"]
             notices = []
+            try:
+                folders = [self.folder]+([second] if self.other else [])
+                self.reference = Reference(self.clip,folders,report["image_size"])
+                self.panes.insert(0,self.source,weight=1)
+            except Exception as e:
+                notices.append(f"原片预览不可用 · {e}")
             for actor,summary in enumerate([report]+([self.other_info] if self.other else []),1):
                 check = summary.get("clothing")
                 if check:
@@ -312,6 +384,10 @@ class Studio:
                           "躯干缺失":summary["lost_frames"],
                           "位移拟合失败":summary.get("camera",{}).get("rejected",[]),
                           "快速动作异常":sum(summary["rejected_spikes"].values(),[])}
+                for joint,frames in summary.get("corrected_crossings",{}).items():
+                    events[joint+"部左右修正"] = frames
+                for joint,frames in summary.get("occluded",{}).items():
+                    events[joint+"未检出"] = frames
                 for label,ids in events.items():
                     for j in sorted(set(ids)):
                         idx = min(self.count-1,round(seconds[j-1]*self.rate))
@@ -376,7 +452,13 @@ class Studio:
         if self.points is None:
             c.create_text(w/2,h/2,text="提取完成后，可在此逐帧查看骨架",fill="#aec8d5")
             return
-        i = round(self.slider.get())
+        i = min(self.count-1,round(self.slider.get()))
+        if self.reference:
+            try:
+                self.reference.draw(self.source,i/self.rate)
+            except Exception as exc:
+                self.clear_video()
+                self.status.set(f"原片预览失败 · {exc}")
         self.frameno.set(f"{i+1} / {self.count}")
         if i in self.flags:
             c.create_text(15,h-20,text="    ".join(sorted(self.flags[i])),anchor="w",fill="#ffe589",width=max(10,w-28))

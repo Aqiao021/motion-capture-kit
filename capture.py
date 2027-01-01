@@ -169,7 +169,7 @@ def convert(times, world, pixels, fps, smooth, in_place, **options):
 def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
             model=HERE/"pose_landmarker_full.task", progress=print, *,
             foot_lock=True, combat=False, fingers=False, target=None,
-            duo=False, hfov=None, prop=False, complete=False, planted=False, finger_skin=False, blade=None, drape=False, fabric="auto", dynamic=False):
+            duo=False, hfov=None, prop=False, complete=False, planted=False, finger_skin=False, bone_overrides=None, blade=None, drape=False, fabric="auto", dynamic=False):
     from fabric import FABRICS
     if dynamic and (not target or drape):
         raise ValueError("动态衣发需要目标角色，不能与深蹲衣摆同时使用")
@@ -212,6 +212,13 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
             raise ValueError(f"人物 {i+1} 跟踪失败，请裁剪到全员在场的片段。{error}") from error
         report["identity_uncertain"] = uncertain
         report["actor"] = i+1
+        report["image_size"] = size
+        if bone_overrides:
+            report["bone_overrides"] = bone_overrides
+        # Source observations only, before interpolation or IK.
+        extremities = {"左腕":15,"右腕":16,"左踝":27,"右踝":28}
+        report["occluded"] = {label:(np.flatnonzero(~np.isfinite(raw[2][:,j]).all(1))+1).tolist()
+                              for label,j in extremities.items()}
         report["finger_skin"] = bool(finger_skin)
         report["planted"] = bool(planted)
         report["drape"] = bool(drape)

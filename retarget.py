@@ -4,7 +4,7 @@ from pathlib import Path
 import bpy
 from mathutils import Matrix, Quaternion
 
-from rigmap import match, REQUIRED
+from rigmap import resolve_map, hierarchy_errors, REQUIRED
 
 
 def frame(positions):
@@ -20,10 +20,7 @@ def positions(rig, names):
     return {k:rig.matrix_world @ rig.data.bones[v].head_local for k,v in names.items()}
 
 
-def bake(source, file, folder, count, fps):
-    scene = bpy.context.scene
-    names = [b.name for b in source.pose.bones]
-    rest = positions(source,{k:k for k in names})
+def load_target(file):
     before = set(bpy.data.objects)
     if Path(file).suffix.lower()==".glb":
         bpy.ops.import_scene.gltf(filepath=file,import_pack_images=True)
@@ -34,6 +31,14 @@ def bake(source, file, folder, count, fps):
     if len(arms)!=1:
         raise ValueError("目标文件需要有且仅有一套骨架")
     target = arms[0]
+    return target,added
+
+
+def bake(source, file, folder, count, fps):
+    scene = bpy.context.scene
+    names = [b.name for b in source.pose.bones]
+    rest = positions(source,{k:k for k in names})
+    target,added = load_target(file)
     target.animation_data_clear()
     for b in target.pose.bones:
         b.matrix_basis = Matrix.Identity(4)
@@ -43,16 +48,18 @@ def bake(source, file, folder, count, fps):
     scene.render.fps = fps
     scene.frame_start,scene.frame_end = 1,count
     scene.frame_set(1)
-    mapping = match(names,[b.name for b in target.pose.bones])
     from helpers import complete_rig,prop_control
     quality = folder/"quality.json"
     settings = json.loads(quality.read_text(encoding="utf8")) if quality.exists() else {}
+    def mapped(keys):
+        return resolve_map(keys,target.pose.bones.keys(),settings.get("bone_overrides"))
+    mapping = mapped(names)
     generated = []
     if settings.get("complete_rig") and REQUIRED.issubset(mapping):
         from rigmap import LIMB
         all_names = names+[s+k for s in ("Left","Right") for k in LIMB if s+k not in names]
-        generated = complete_rig(target,match(all_names,[b.name for b in target.pose.bones]))
-        mapping = match(names,[b.name for b in target.pose.bones])
+        generated = complete_rig(target,mapped(all_names))
+        mapping = mapped(names)
     skin = {}
     if settings.get("finger_skin") and generated and "LeftHandIndex1" in names:
         from skin import fit_hand
@@ -60,14 +67,10 @@ def bake(source, file, folder, count, fps):
             skin[side] = fit_hand(target,added,mapping[side+"Hand"],mapping[side+"ForeArm"],side,generated)
     weighted = {k for hand in skin.values() for k in hand.get("bones",[])}
     missing = sorted(REQUIRED-set(mapping))
-    invalid = []
+    def parents(rig):
+        return {b.name:b.parent.name if b.parent else None for b in rig.data.bones}
     inverse = {v:k for k,v in mapping.items()}
-    for k,v in mapping.items():
-        # A collapsed spine is allowed, crossing limbs and unrelated roots are not.
-        expected = next((b.name for b in source.data.bones[k].parent_recursive if b.name in mapping),None)
-        actual = next((inverse[b.name] for b in target.data.bones[v].parent_recursive if b.name in inverse),None)
-        if expected!=actual:
-            invalid.append([k,expected,actual])
+    invalid = hierarchy_errors(mapping,parents(source),parents(target))
     report = dict(finger_skin=skin,added_unweighted=sorted(set(generated)-weighted),matched=mapping, missing_required=missing, hierarchy_errors=invalid,
                   omitted=sorted(set(names)-set(mapping)))
     (folder/"mapping.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
@@ -76,7 +79,11 @@ def bake(source, file, folder, count, fps):
     dest = positions(target,mapping)
     align = frame(dest) @ frame(rest).inverted()
     def leg(p):
-        return sum((p['Left'+a]-p['Left'+b]).length for a,b in [('UpLeg','Leg'),('Leg','Foot')])
+        lengths = [(p[side+a]-p[side+b]).length for side in ('Left','Right')
+                   for a,b in [('UpLeg','Leg'),('Leg','Foot')]]
+        if min(lengths)<1e-7:
+            raise ValueError("腿部关节重合，请检查骨骼匹配")
+        return sum(lengths)/2
     ratio = leg(dest)/leg(rest)
     if not .0001 < ratio < 10000:
         raise ValueError("目标腿长无效")
