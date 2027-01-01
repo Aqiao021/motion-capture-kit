@@ -13,7 +13,7 @@ import zipfile
 import av
 import numpy as np
 
-from tracking import Cast, torso, markers, perspective, prop_track
+from tracking import Cast, torso, markers, perspective, prop_track, exchange_track
 from skeleton import CORE, RIG, solve, write_bvh
 from fingers import associate, attach, EXTENDED
 
@@ -213,7 +213,7 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
         report["dynamic"] = bool(dynamic)
         report["fabric"] = fabric
         report["complete_rig"] = bool(complete)
-        if prop or (blade and i==0):
+        if (prop and not duo) or (blade and i==0):
             report["prop"] = prop_track(raw[0],marks,raw[2],np.arange(len(pos))/fps,blade)
             report["prop"]["mode"] = "straight" if blade else "markers"
         prepared.append((raw,pos,angles,report))
@@ -223,11 +223,13 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
         prepared[1][1][:] += offset
         prepared[1][3]["stage_offset"] = offset.tolist()
     if duo and prop:
-        scores = [v[3]["prop"]["valid"] for v in prepared]
-        if min(scores)>0:
-            for v,score in zip(prepared,scores):
-                if score<=min(scores):
-                    v[3]["prop"] = dict(valid=0,frames=[],reason="道具归属不明确或已分配给另一人")
+        if len(prepared[0][1])!=len(prepared[1][1]):
+            raise ValueError("双人动画时间轴不一致")
+        props,segments = exchange_track(tracks[0][0],marks,[r[2] for r in tracks],
+                                        np.arange(len(prepared[0][1]))/fps,uncertain)
+        for v,p in zip(prepared,props):
+            v[3]['prop'] = p
+            v[3]['ownership'] = segments
     folder = Path(output).resolve()/datetime.now().strftime("take-%Y%m%d-%H%M%S-%f")
     for i,values in enumerate(prepared):
         dest = folder if not i else folder/"actor-2"
@@ -248,6 +250,8 @@ def export_take(folder,raw,pos,angles,report,fps,fingers,blender,target,progress
     write_bvh(bvh,pos,angles,fps,rig)
     game = dict(fps=fps,frames=len(pos),duration_to_last_key_s=(len(pos)-1)/fps,
                 events=report["speed_events"],contacts=report["contacts"])
+    if "ownership" in report:
+        game["ownership"] = report["ownership"]
     (folder/"game.json").write_text(json.dumps(game,indent=2),encoding="utf8")
     (folder/"quality.json").write_text(json.dumps(report,indent=2),encoding="utf8")
     np.savez_compressed(folder/"landmarks.npz",time=raw[0],world=raw[1],pixels=raw[2],hands=raw[3])

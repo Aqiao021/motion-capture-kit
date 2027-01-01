@@ -44,12 +44,19 @@ for i,f in enumerate(data['hits']+(data['landings'] if heavy else [data['kick']]
     add(f-9,depth*.14*sweep*(air(t,280,1800)+.23*air(t,2500,8400)),pan)
     hit = .83*np.sin(2*np.pi*(51*t-2.8*np.exp(-49*t)))*np.exp(-13*t)
     hit += air(t,95,460)*.61*np.exp(-24*t)+.39*air(t,2500,9300)*np.exp(-87*t)
-    if i<5:
+    if i<len(data['hits']):
         for freq in [936,1452,2188,3039,4822,7140]:
             hit += .144*np.sin(2*np.pi*freq*rng.uniform(.91,1.11)*t)*np.exp(-t*(2+freq/1190))
+    if f==data.get('catch'):
+        depth *= .45
+    if f==data.get('counter'):
+        depth = 1.32
     add(f,depth*hit,pan)
     add(f+3,.125*depth*hit,-pan)
 steps = (17,24,56,58,63,70,104,112,118,123,128) if heavy else (12,29,38,48,56,73,88,97,109,119,134)
+if 'release' in data:
+    add(data['release'],.067*np.exp(-4*t)*np.sin(2*np.pi*(1750*t-360*t*t)),.13)
+    steps = (17,24,56,58,63,70,77,120,125,129,133,135)
 for pose in steps:
     f = 1+int(np.argmin(abs(np.array(data['source'])-pose)))
     add(f,(.21*air(t,75,240)+.065*air(t,840,2480))*np.exp(-24*t),rng.uniform(-.6,.6))

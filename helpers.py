@@ -58,12 +58,13 @@ def prop_control(rig, mapping, track, scale=1):
     control.empty_display_type = "SINGLE_ARROW"
     control.empty_display_size = .75*scale
     control.rotation_mode = "QUATERNION"
-    hand = rig.pose.bones[mapping[track["hand"]]]
+    hands = track.get("hands")
     import math
     previous = None
     for i,angle in enumerate(track["frames"],1):
         scene.frame_set(i)
-        control.location = rig.matrix_world @ hand.head
+        name = (hands[i-1] if hands else None) or track["hand"]
+        control.location = rig.matrix_world @ rig.pose.bones[mapping[name]].head
         control.scale = (1,1,1) if angle is not None else (0,0,0)
         if angle is not None:
             q = Vector((math.cos(angle),0,math.sin(angle))).to_track_quat("Z","Y")
@@ -74,5 +75,13 @@ def prop_control(rig, mapping, track, scale=1):
             control.keyframe_insert(data_path="rotation_quaternion",frame=i)
         control.keyframe_insert(data_path="location",frame=i)
         control.keyframe_insert(data_path="scale",frame=i)
+    if hands:
+        action = control.animation_data.action
+        curves = (action.fcurves if hasattr(action,"fcurves") else
+                  action.layers[0].strips[0].channelbags[0].fcurves)
+        for curve in curves:
+            for key in curve.keyframe_points:
+                if curve.data_path=="scale":
+                    key.interpolation = "CONSTANT"
     scene.frame_set(1)
     return control

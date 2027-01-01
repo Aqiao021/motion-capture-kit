@@ -350,7 +350,7 @@ class Studio:
             if self.other:
                 msg += f"\n双人 · {len(report['identity_uncertain'])} 帧身份待复核"
             if "prop" in report:
-                msg += f"\n道具有效帧 {report['prop']['valid']} / {report['input_frames']}"
+                msg += f"\n道具有效帧 {report['prop']['valid']} / {len(report['prop']['frames']) if 'hands' in report['prop'] else report['input_frames']}"
             self.status.set("\n".join(notices+[msg]))
             self.draw()
         self.root.after(100,self.poll)
@@ -412,12 +412,12 @@ class Studio:
             c.create_oval(x-r,y-r,x+r,y+r,fill=color,outline="")
         prop = self.info.get("prop",{})
         holder = self.points
-        if self.other and not prop.get("valid"):
+        if self.other and (not prop.get("valid") or prop["frames"][i] is None):
             prop = self.other_info.get("prop",{})
             holder = self.other
         if prop.get("valid") and prop["frames"][i] is not None:
             a = prop["frames"][i]
-            wrist = holder[prop["hand"]][i]
+            wrist = holder[prop["hands"][i] if "hands" in prop else prop["hand"]][i]
             c.create_line(*project(wrist)[:2],*project(wrist+.75*np.array([np.cos(a),np.sin(a),0]))[:2],
                           fill="#ffe589",width=3,arrow=tk.LAST)
         c.create_text(15,18,text="拖动旋转  ·  青色左侧  /  橙色右侧"+("  /  紫色第二人" if self.other else ""),

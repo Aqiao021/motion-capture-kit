@@ -166,7 +166,7 @@ for i,name in enumerate('AB'):
         if relay:
             shell(lower,(.228*sign,0,0),(.033,.032,.032),black,.76,0)
             shell(hand,(0,0,0),(.023,.018,.022),dark,.78)
-            if strike and ((i==0 and sign<0) or (i==1 and sign>0)):
+            if strike and ((i==0 and sign<0) or (i==1 and sign>0 and not (folder/'disarm.json').exists())):
                 x = .054*sign
                 shell(hand,(x,-.03,.006),(.012,.012,.123),black,.37,2)
                 shell(hand,(x,-.03,.11),(.035,.035,.013),yellow,.37,2)

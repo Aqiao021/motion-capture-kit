@@ -38,6 +38,16 @@ def check(steps=1,report=None):
                 p = xyz.reshape(-1,3)@m[:3,:3].T+m[:3,3]
                 cache[o.name] = BVHTree.FromPolygons(p.tolist(),faces[o.name])
             return cache[o.name]
+        if 'CapturedSword' in scene.objects:
+            blade = scene.objects['CapturedSword'].evaluated_get(graph)
+            bounds = np.array([blade.matrix_world@Vector(p) for p in blade.bound_box])
+            for actor in actors_data:
+                for k,(lo,hi,o) in actor.items():
+                    if np.all(lo<=bounds.max(0)) and np.all(hi>=bounds.min(0)):
+                        # The first 12 faces are the gripped hilt and guard.
+                        hits = [(a,b) for a,b in tree(blade).overlap(tree(o)) if a>=12]
+                        if hits:
+                            collisions.setdefault('Blade / '+k,[]).append((f,len(hits)))
         for k,(lo,hi,o) in actors_data[0].items():
             for j,(l,h,p) in actors_data[1].items():
                 if np.all(lo<=h) and np.all(l<=hi):

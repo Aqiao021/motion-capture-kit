@@ -61,7 +61,7 @@
 |---|---|---|
 | 双人 | 开启「双人」，两人全身同时入镜。首个有效画面按左右分配，后续根据躯干位置、速度、尺寸与服装颜色关联。第一人保存在本次目录，第二人在 actor-2 子目录，帧率相同。 | 穿同色服装或长时间互相遮挡可能交换身份。戴手套、背身、错位时尤其要复核。当前两人共享所选角色模板，各自独立生成工程。 |
 | 固定机位三维位移 | 勾选后填写视频实际水平视场角。利用身体关节点的透视投影拟合平移，覆盖原地和横移设置。第二人的起始水平位置和深度相对第一人写入 BVH。 | 65° 是示例值。尺寸以人体模型为参考，不能当作真实测距。假定主点位于中心、镜头水平、无严重畸变。没有相机运动补偿。不开启时双人预览分开摆放，仅用于对照。 |
-| 双色道具 | 在一个演出道具的握柄和远端分别贴醒目青色、洋红色标记，避开相同颜色的衣服与背景。保持同一只手持握，两个标记相距超过 12 个处理后像素。 | 只估算画面内方向。黄色预览线和 Blender 中的 PropDirection 空物体以腕部为支点，长度为示意值。无法由两个点恢复三维翻滚和真实长度。标记歧义或距有效采样超过 80 毫秒时隐藏。控制物仅在 BLEND 中提供。 |
+| 双色道具 | 在一个演出道具的握柄和远端分别贴醒目青色、洋红色标记，避开相同颜色的衣服与背景。单人模式保持同一只手持握，两个标记相距超过 12 个处理后像素。 | 只估算画面内方向。黄色预览线和 Blender 中的 PropDirection 空物体以腕部为支点，长度为示意值。无法由两个点恢复三维翻滚和真实长度。标记歧义时隐藏，双人模式逐帧判断握持人。控制物仅在 BLEND 中提供。 |
 | 无标直杆 | 选择第一人的左手或右手，命令行用 --blade Left 或 --blade Right。画面中道具需细直、背景简单、明暗对比清楚。与双色道具互斥。 | 根据腕部附近的线状亮暗差拟合二维方向，交叉或不确定时可缺帧。容易受背景边缘、遮挡和透视缩短干扰，未验证实拍对打。 |
 | 试配指权重 | --finger-skin 会开启补骨和手指追踪。仅在有指节动作、整只手新建指链、原手腕有足够网格权重时尝试。查看 mapping.json 的 finger_skin。 | 按展开的手部形状估计指骨，部分腕部权重分配给邻近指节。保留已有指链。分指位置、手套和袖口可能误分，导出前务必做握拳检查。 |
 | 补辅助骨 | 指定 Blender 和已绑定的角色，勾选后为无子骨的手腕补指链、为缺少脚趾的脚添加控制骨。新增列表见 mapping.json 的 added_unweighted。 | 只在副本中操作。保留原蒙皮，新增骨默认不参与变形。需自行核对关节、启用 Deform 并分配顶点权重后才能带动网格。没有指节输入时不生成虚构握拳动作。 |
@@ -327,3 +327,21 @@ foreach ($d in 'output/cut','output/study') {
 - cut 输出原速 Duel.glb、变速 Cinema.blend、时间映射、网格检查和剪辑画面。study 仅输出固定机位画面和时间映射，方便对照脚步。请分别生成拟音。
 - 通过腿长和支撑脚位置限制骨盆高度。飞行高度按重力抛物线计算，转身改变全身朝向。发束与后摆使用六节骨链，惯性与约束在原速下计算，随剪辑同步重采样。
 - 剑刃交叉采用预先设计的双人位置和安全间隙，反震与失衡是编排动作。未实现实时接触力求解、自由对战或逐根头发模拟。测试命令为 `python -m unittest test_weight`。
+
+## 双人换手识别与夺剑反击
+
+视频输入运行 `python capture.py duel.mp4 --duo --combat --prop --fps 30`，或在桌面端同时选中双人、快速打斗和双色道具。使用固定机位和单件双色标记的演出道具。程序按躯干尺度比较四只手腕与青色握柄的距离和相对运动。相近的手、缺失的标记、身份不确定和未连续确认的帧会留空。两人的 game.json 和 quality.json 都记录 ownership 区间，帧号从 1 开始，null 表示无法确认。双人模式支持换手，单人模式仍选一只手。画面只能测到二维方向，不能自动还原空中剑的三维轨迹或判断招式。
+
+另附一段手工编排的双人练习。前半段沿用腾身避扫，后半段改为格挡、击飞、左手接剑和双剑反击。原速第 89 帧蓝方放手，第 109 帧红方接住，第 122 帧反击。CapturedSword 是一件独立的动画物体，位移和旋转写入 Duel.glb 与 Cinema.blend，单独读取 BVH 不含道具。刃部检查排除了剑柄和护手。
+
+```powershell
+python checks/disarm.py output/parry
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike --no-preview output/parry
+blender -b --disable-autoexec output/parry/Lab.blend --python-exit-code 1 --python checks/cinema.py -- stock output/reversal
+blender -b --disable-autoexec output/parry/Lab.blend --python-exit-code 1 --python checks/cinema.py -- --master stock output/raw
+python checks/cinema_foley.py output/reversal
+blender -b --disable-autoexec output/raw/Cinema.blend --python-exit-code 1 --python checks/project_handoff.py
+python checks/benchmark_handoff.py output/raw
+```
+
+后两步在固定机位画面叠加投影色标，编码为视频再由 capture.frames 解码，在已知腕坐标条件下检查道具归属。benchmark.json 分开统计正确、误认和离手未分配帧。标记未模拟真实遮挡，本测试不测人体检测、双人身份识别或真人动捕精度。可运行 `python -m unittest test_handoff` 做小型回归测试。

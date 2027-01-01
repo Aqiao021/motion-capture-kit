@@ -17,7 +17,9 @@ s = D.scene
 out = D.dest
 arms = [bpy.data.objects[n] for n in 'AB']
 weight = (D.source/'weight.json').exists()
-expected = [18,27,37,88,105] if weight else [23,33,65,78,103]
+exchange_file = D.source/'disarm.json'
+exchange = json.loads(exchange_file.read_text()) if exchange_file.exists() else None
+expected = [18,27,37,88] if exchange else [18,27,37,88,105] if weight else [23,33,65,78,103]
 assert D.fps == 30 and [e['frame'] for e in D.events] == expected
 if sys.argv[-2] != 'stock':
     outfit(Path(sys.argv[-2]).resolve(),flow=weight)
@@ -34,6 +36,11 @@ if weight:
              (111,72),(124,75),(130,81),(134,85),(137,88),(145,89),
              (157,99),(161,104),(164,105),(173,107),(181,115),
              (192,126),(201,131),(225,142)]
+if exchange:
+    knots = [(0,1),(13,10),(21,18),(25,19),(33,27),(43,37),(49,41),
+             (61,49),(67,52),(81,64),(96,72),(107,81),(114,88),(120,89),
+             (131,95),(149,102),(159,109),(170,112),(178,119),(181,122),
+             (190,125),(202,136),(219,142)]
 master = weight and '--master' in sys.argv
 if master:
     knots = [(0,1),(141,142)]
@@ -75,6 +82,11 @@ def prepare_interpolation(arm):
 
 
 
+sword = None
+if exchange:
+    from transfer import bake
+    sword = bake(arms,exchange)
+    arms.append(sword)
 for arm in arms:
     prepare_interpolation(arm)
 
@@ -90,6 +102,8 @@ if '--sample' not in sys.argv and not master:
         export_frame_range=True,export_force_sampling=True)
 
 def edge(i):
+    if i and sword:
+        return [sword.matrix_world @ V((0,-d,0)) for d in (.12,.805)]
     arm = arms[i]
     b = arm.pose.bones[['RightHand','LeftHand'][i]]
     mat = arm.matrix_world @ b.matrix @ b.bone.matrix_local.inverted()
@@ -176,6 +190,13 @@ if weight:
         (128,'Brace',(-3.52,-1.4,-.57),(-3.65,.38,-.51),(0,.14,.95),(0,.05,1.02),26,26,-.04),
         (153,'Break',(-2.96,1.39,.73),(-2.86,.3,.12),(0,.03,1.06),(0,-.14,1.28),31,34,.06),
         (176,'Stumble',(-3.89,-.7,.01),(-4.78,1.6,1.01),(0,-.23,.91),(0,-.43,.94),26,32,0)]
+if exchange:
+    shots = shots[:3]+[
+        (69,'Evade',(-4.25,1.2,-.66),(-4.4,-1.45,-.77),(0,0,1.08),(0,0,1.18),26,25,.025),
+        (109,'Release',(-3.1,-1.42,.04),(-3.48,.25,-.33),(0,0,1.31),(0,0,1.73),29,24,-.03),
+        (132,'Catch',(-3.41,.55,-.2),(-3.1,-.71,.16),(0,.08,1.85),(0,.5,1.58),24,29,.025),
+        (165,'Counter',(-3.28,-1.3,-.4),(-3.73,.32,-.38),(0,.1,1.22),(0,-.15,1.04),26,26,-.035),
+        (189,'Finish',(-3.81,1.18,.43),(-4.72,-.84,.68),(0,-.28,1),(0,-.44,.98),26,30,0)]
 if master:
     shots = [(0,'Study',(-5,0,.25),(-5,0,.25),(0,-.18,1.23),(0,-.18,1.23),28,28,0)]
 cams = []
@@ -188,7 +209,7 @@ for k,(start,name,a,b,c,d,L,R,roll) in enumerate(shots):
     for f in range(start,end):
         w = (f-start)/(end-start)
         w = .45*w+.55*w*w*(3-2*w)
-        pulse = sum(exp(-.53*(f+1-h))*cos(2.4*(f+1-h)) for h in hits+([at(81),at(126)] if weight else [at(41)]) if h<=f+1)
+        pulse = sum(exp(-.53*(f+1-h))*cos(2.4*(f+1-h)) for h in hits+([at(81),at(109),at(122)] if exchange else [at(81),at(126)] if weight else [at(41)]) if h<=f+1)
         if master:
             pulse = 0.
         target = V(c).lerp(V(d),w)+V((0,.012,.032))*pulse
@@ -202,7 +223,7 @@ for k,(start,name,a,b,c,d,L,R,roll) in enumerate(shots):
         cams.append(cam)
 
 (out/'timeline.json').write_text(json.dumps(dict(fps=30,source=time.tolist(),hits=hits,
-    **(dict(landings=[at(81),at(126)],bind=[at(37),at(52)]) if weight else dict(kick=at(41))),
+    **(dict(landings=[at(81),at(109),at(122)],bind=[at(37),at(52)],release=at(89),catch=at(109),counter=at(122)) if exchange else dict(landings=[at(81),at(126)],bind=[at(37),at(52)]) if weight else dict(kick=at(41))),
     shots=[[r[0]+1,r[1]] for r in shots]),indent=2))
 s.render.resolution_x = 1440
 s.render.resolution_y = 640
@@ -217,6 +238,8 @@ if '--sample' not in sys.argv:
     cinema_check.check()
 sample = ([1,16,22,36,46,56,68,82,92,102,112,120,129,134,138,165,181,194,220] if weight else
           [1,28,33,46,48,70,75,100,139,141,168,171,218,250,252,324])
+if exchange:
+    sample = [22,44,59,95,114,120,125,131,137,145,153,160,166,173,179,182,190,200,219]
 if master:
     sample = [1,18,37,51,63,72,81,88,105,115,126,142]
 for f in (sample if '--sample' in sys.argv else range(1,n+1)):

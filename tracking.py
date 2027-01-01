@@ -109,6 +109,11 @@ def markers(rgb):
         labels,n = ndi.label((hi>125)&(hi-lo>65))
         areas = np.bincount(labels.ravel())[1:]
         ids = np.flatnonzero((areas>=5)&(areas<hi.size*.01))
+        if len(ids)>1:
+            # Blue cloth often meets the loose cyan threshold. Require exactly
+            # one blob with a strongly saturated core, never prefer size alone.
+            cores = np.bincount(labels[(hi>160)&(hi-lo>130)],minlength=n+1)
+            ids = ids[cores[ids+1]>=4]
         if len(ids)!=1:
             return np.full((2,2),np.nan)
         result.append(np.array(ndi.center_of_mass(labels==ids[0]+1))[::-1]*2)
@@ -138,3 +143,52 @@ def prop_track(times, detections, pixels, grid, blade=None):
     return dict(valid=int(valid.sum()),hand=("LeftHand","RightHand")[side],
                 frames=[round(float(a),6) if d<=.08 else None for a,d in zip(values,gap)],
                 endpoints_px=[v.tolist() if ok else None for v,ok in zip(xy,valid)])
+
+
+def exchange_track(times, detections, actors, grid, uncertain=()):
+    """One marked weapon, two actors. Reject ties, short runs and occluded grips."""
+    xy = np.asarray(detections,float)
+    t = np.asarray(times)-times[0]
+    if xy.shape!=(len(t),2,2) or len(actors)!=2 or np.any(np.diff(t)<=0):
+        raise ValueError("需要同步的双人轨迹和双色标记")
+    costs,offsets = [],[]
+    for pixels in actors:
+        span = np.linalg.norm(pixels[:,11:13].mean(1)-pixels[:,23:25].mean(1),axis=1)
+        dist = np.linalg.norm(pixels[:,15:17]-xy[:,:1],axis=2)
+        offsets.append((pixels[:,15:17]-xy[:,:1])/np.maximum(1,span[:,None,None]))
+        costs.append(dist/np.maximum(1,span[:,None]))
+    costs = np.column_stack(costs)
+    costs[~np.isfinite(costs)] = 10
+    rank = np.sort(costs,axis=1)
+    best = costs.argmin(axis=1)
+    delta = xy[:,1]-xy[:,0]
+    visible = np.isfinite(xy).all(axis=(1,2)) & (np.linalg.norm(delta,axis=1)>12)
+    # A palm offset is about 0.12 torso lengths. Wider gates falsely attach a flying grip.
+    decisive = (rank[:,0]<.20) & ((rank[:,1]>.24) | (rank[:,1]-rank[:,0]>.08))
+    best[~visible | ~decisive | np.isin(np.arange(1,len(t)+1),uncertain)] = -1
+    # Never promote a single outlier to a new holder.
+    stable = (best[1:]==best[:-1]) & (np.diff(t)<=.12)
+    # A passing grip must also move with the wrist before assigning ownership.
+    offset = np.concatenate(offsets,axis=1)[np.arange(len(best)),best]
+    stable &= np.linalg.norm(np.diff(offset,axis=0),axis=1)<.145
+    best[~(np.r_[False,stable] | np.r_[stable,False])] = -1
+    near = np.searchsorted((t[1:]+t[:-1])*.5,grid)
+    owner = best[near].copy()
+    owner[abs(grid-t[near])>.06] = -1
+    labels = ('LeftHand','RightHand')
+    tracks = []
+    for i in range(2):
+        ok = owner//2==i
+        hands = [labels[k%2] if k//2==i else None for k in owner]
+        angles = np.arctan2(-delta[:,1],delta[:,0])[near]
+        tracks.append(dict(mode='markers',valid=int(ok.sum()),hands=hands,
+                           hand=next((h for h in hands if h),None),
+                           frames=[round(float(a),6) if valid else None for a,valid in zip(angles,ok)],
+                           endpoints_px=[p.tolist() if k//2==i else None for p,k in zip(xy,best)]))
+    segments = []
+    for f,k in enumerate(owner,1):
+        name = None if k<0 else str(1+k//2)+'.'+labels[k%2]
+        if not segments or segments[-1]['holder']!=name:
+            segments.append(dict(start=f,holder=name))
+        segments[-1]['end'] = f
+    return tracks,segments
