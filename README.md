@@ -2,6 +2,22 @@
 
 用手机拍一个全身动作，在 Windows 上生成可编辑的骨骼动画。适合先试做挥手、下蹲、起跳和原地跑步，再把动作重定向到角色。支持 Windows 桌面界面和命令行，可直接在 Blender 中继续编辑。
 
+## 三人剑阵
+
+在工作台选好 Blender 和输出目录，点「三人剑阵」，按主角、左侧对手、右侧对手顺序选三份战斗绑定 GLB，可重复选择。当前只适配云清霜、谢无尘这套单位为米、静置关节无旋转的 Hair / Coat 骨架。请使用未带武器的原始绑定文件。模型不随仓库分发。
+
+将输出的 A.glb、B.glb、C.glb 放到同一场景，保留原点、缩放及方向，按 30 fps 同步播放 0–150 帧。运行以下命令可生成四机位预览帧。
+
+```sh
+python crossguard.py hero.glb left.glb right.glb cast
+blender -b --factory-startup --python-exit-code 1 --python checks/crossguard_render.py -- cast
+ffmpeg -framerate 30 -i cast/frames/%04d.jpg -pix_fmt yuv420p preview.mp4
+```
+
+这是编排演练。三人各按自己的骨长解算，六次格挡各保持三帧，反击后对手先仰身、再屈膝退步。头发和衣摆用独立限幅弹簧近似。导出时会检测并修正已知的左手错误蒙皮，原文件保持不变。
+
+contacts.json 中帧号从 1 开始。回读 GLB 后测量有限剑刃中心线间距、剑尖到胸前参考点的距离及支撑期脚踝逐帧位移。接触误差超过 2 mm 或支撑位移超过 1 mm 会报错。这些指标不涵盖剑身厚度、服装碰撞、手指抓握或鞋面形变。
+
 ## 一对二演练与游戏动画
 
 启动 Windows 工作台，选择 Blender 和输出位置，点击「生成三人演练」。无需输入视频，完成后会打开整段 GLB。三套骨架是程序编排的测试人偶，实际视频提取仍支持一至两人。项目使用 30 fps、Y 轴向上、米制坐标。红方绕过蓝方，与绿方交锋后腾空转身回踢，落地换脚再反击。云端样片在 [Three fighter rehearsal](https://github.com/Aqiao021/motion-capture-kit/actions/workflows/encircle.yml) 最近成功运行的 ThreeFighters 压缩包内，需登录 GitHub。可从 Run workflow 重新生成。

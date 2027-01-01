@@ -14,7 +14,7 @@ dest = Path(sys.argv[-1]).resolve()
 dest.mkdir(parents=True,exist_ok=True)
 fps = scene.render.fps
 assert fps in (30,120)
-events = json.loads((source/'impacts.json').read_text())
+events = json.loads((source/'impacts.json').read_text()) if bpy.data.filepath else []
 evade = (source/'evasion.json').exists()
 rng = random.Random(112)
 sin,cos,pi = math.sin,math.cos,math.pi

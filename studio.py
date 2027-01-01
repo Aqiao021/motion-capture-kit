@@ -154,6 +154,7 @@ class Studio:
         actions.pack(fill="x",pady=3,before=self.panes,side="bottom")
         ttk.Button(actions,text="打开动画 GLB",command=lambda:self.edit_mesh(True)).pack(side="left")
         ttk.Button(actions,text="生成三人演练",command=self.rehearsal).pack(side="left",padx=3)
+        ttk.Button(actions,text="三人剑阵",command=lambda:self.rehearsal(True)).pack(side="left")
         self.edit3d = ttk.Button(actions,text="三维修正与对比",command=self.edit_mesh,state="disabled")
         self.edit3d.pack(side="left",fill="x",expand=True,padx=5)
         self.show3d = ttk.Button(actions,text="在 Blender 中播放三维角色",state="disabled",command=self.view_mesh)
@@ -182,12 +183,19 @@ class Studio:
         self.pitch = np.clip(b+(event.y-y)*.012,-1.5,1.5)
         self.draw()
 
-    def rehearsal(self):
+    def rehearsal(self,swords=False):
         if self.busy:
             return messagebox.showinfo("三人演练","请等待当前任务结束。")
         blender,output = self.blender.get(),self.output.get().strip()
         if not Path(blender).is_file() or not output:
             return messagebox.showwarning("三人演练","请先选择 Blender 和输出位置。")
+        files = []
+        if swords:
+            for role in ("主角","左侧对手","右侧对手（可重复选择）"):
+                file = filedialog.askopenfilename(title="选择战斗绑定模型 · "+role,filetypes=[("战斗绑定","*.glb")])
+                if not file:
+                    return
+                files.append(file)
         if self.playing:
             self.toggle()
         self.busy = True
@@ -195,6 +203,15 @@ class Studio:
         self.match.configure(state="disabled")
         def worker():
             try:
+                if swords:
+                    from tempfile import mkdtemp
+                    from crossguard import build as sword_build
+                    Path(output).mkdir(exist_ok=True,parents=True)
+                    dest = Path(mkdtemp(prefix="swords-",dir=output))/"cast"
+                    self.events.put(("status","正在计算三人剑招和复核格挡…"))
+                    sword_build(files,dest)
+                    self.events.put(("swords",dest))
+                    return
                 from trio import build
                 result = build(blender,output,lambda s:self.events.put(("status",s)))
                 self.events.put(("rehearsal",result))
@@ -365,6 +382,10 @@ class Studio:
             if kind=="rehearsal_error":
                 self.status.set(value)
                 messagebox.showerror("三人演练",value)
+                continue
+            if kind=="swords":
+                self.status.set(f"三人剑阵已导出 · {value}")
+                messagebox.showinfo("三人剑阵",f"将 A、B、C 三个 GLB 同时导入同一场景，保持原点同步播放。\n{value}")
                 continue
             if kind=="rehearsal":
                 self.status.set(f"三人演练和 12 段动画已生成 · {value}")
