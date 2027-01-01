@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>映动 · 视频动捕工作台</title><link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"/assets/three/build/three.module.min.js","three/addons/":"/assets/three/examples/jsm/"}}</script>
+</head><body>
+<header><div class="brand"><svg width="35" height="34" viewBox="0 0 35 34" fill="none" stroke="currentColor" stroke-width="4"><path d="M2 24 10 9l6 11 5-9 5 9 6-12"/><path d="M13 27h17" opacity=".45"/></svg>映动 <small>MOTION STUDIO</small></div><div class="local">●　本机处理</div></header>
+<main>
+<section class="top"><div><h1>视频动捕</h1><p id="status" role="status">加载工作台…</p></div>
+<div class="actions"><button id="demo">示例</button><button id="bvh" disabled>导出 BVH</button><button id="glb" class="primary" disabled>导出动画 GLB ↓</button></div></section>
+<div class="pair">
+<section class="panel" id="src"><div class="bar"><b><i>01</i> 原始视频</b><label><input id="overlay" type="checkbox" checked> 关键点</label></div>
+<div class="stage"><video id="video" playsinline muted preload="auto" loop></video><canvas id="marks"></canvas><button id="pickVideo">＋ 选择全身视频</button></div>
+<div class="bar foot"><span id="vname">MP4 / WebM · 最长 60 秒</span><label class="file">导入视频<input id="fileVideo" hidden type="file" accept="video/mp4,video/webm,video/quicktime"></label></div></section>
+<section class="panel" id="dst"><div class="bar"><b><i>02</i> 三维角色</b><div><button id="front">正面</button><button id="side">侧面</button><button id="home">复位</button></div></div>
+<div class="stage" id="view"><button id="pickRig">＋ 选择绑定骨骼的 GLB</button><span id="bones"></span></div>
+<div class="bar foot"><span id="rname">已蒙皮的 GLB 人形模型</span><label class="file">导入模型<input id="fileRig" hidden type="file" accept=".glb"></label></div></section>
+</div>
+<section id="transport"><div class="timeline"><canvas id="wave"></canvas><input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="播放时间"></div>
+<div class="controls"><button id="prev" title="上一帧">|◀</button><button id="play">▶</button><button id="next" title="下一帧">▶|</button><output id="clock">00:00.00</output>
+<select id="rate" aria-label="播放速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select>
+<span id="frame">髋部高度曲线</span></div></section>
+<section class="settings"><label>平滑 <select id="smooth"><option value="0">关闭</option><option selected value="1">轻度</option><option value="2">中度</option><option value="3">强力</option></select></label>
+<label><input type="checkbox" id="travel"> 保留横向位移</label><label><input type="checkbox" id="plant"> 双脚固定</label><span id="info">单人全身 · 自动骨骼匹配</span><button id="capture" class="primary" disabled>提取动作并驱动角色</button></section>
+<p class="note">拖放视频或模型到对应窗口。拖动右侧旋转视角，滚轮缩放，空格播放或暂停。示例来自 <a href="https://github.com/tensorflow/tfjs-models/tree/c731b9ebbd6f4c9e8bf99b0df76bbdbf9c25b07f/pose-detection/test_data" target="_blank" rel="noreferrer">TensorFlow.js</a>。</p>
+</main><script type="module" src="app.js"></script></body></html>

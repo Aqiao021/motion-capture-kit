@@ -2,6 +2,17 @@
 
 用手机拍一个全身动作，在 Windows 上生成可编辑的骨骼动画。适合先试做挥手、下蹲、起跳和原地跑步，再把动作重定向到角色。支持 Windows 桌面界面和命令行，可直接在 Blender 中继续编辑。
 
+## 映动 · 视频动捕工作台
+
+Windows 安装 Python 3.12 后，双击 WebStudio.cmd，保持终端打开。首次启动需要联网安装依赖、Three.js、姿态模型和示例。也可在装好 requirements.txt 后依次运行 python web_assets.py、python web_studio.py --sample、python web_studio.py。使用 Chrome 或 Edge 打开控制台打印的本机网址。
+
+1. 左侧选择单人全身视频（建议 H.264 MP4，最长 60 秒，128 MB 以内）。右侧选择已蒙皮、内嵌贴图的 GLB。支持常见 Mixamo 和 Arm_R / Elbow_R 等骨骼命名，需要站立、Y 轴朝上、正面朝 +Z 的人形骨架。
+2. 点击「提取动作并驱动角色」。原片与角色共用时间轴，原片关键点来自输入帧，角色动画重采样至 30 fps。切换模型可以复用同一次捕捉。更换视频会清空上一段动作。
+3. 仅原地深蹲等动作适合「双脚固定」，该选项只修正角色。行走时关闭它，按需选择保留横向位移并重新提取。单目视频无法可靠还原纵深或被遮挡关节。宽袖和衣摆仍可能穿模。
+4. BVH 导出标准骨架。动画 GLB 导出当前模型和重定向结果。视频在 127.0.0.1 临时处理，模型本体留在浏览器，骨骼名称发往本机匹配。请勿将本机服务暴露到公网。
+
+示例采用 [TensorFlow.js 的深蹲测试视频](https://github.com/tensorflow/tfjs-models/blob/c731b9ebbd6f4c9e8bf99b0df76bbdbf9c25b07f/pose-detection/test_data/pose_squats.mp4)。仓库不附私人角色，右侧可导入自己的 GLB。已准备好网页资源的本地包可双击 Preview.cmd 快速预览和换模型，处理新视频请使用 WebStudio.cmd。
+
 ## 三人剑阵
 
 在工作台选好 Blender 和输出目录，点「三人剑阵」，按主角、左侧对手、右侧对手顺序选三份战斗绑定 GLB，可重复选择。当前只适配云清霜、谢无尘这套单位为米、静置关节无旋转的 Hair / Coat 骨架。请使用未带武器的原始绑定文件。模型不随仓库分发。

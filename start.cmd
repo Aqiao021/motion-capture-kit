@@ -16,8 +16,14 @@ if exist ".venv\installed.txt" (
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto fail
 copy /y requirements.txt .venv\installed.txt >nul
 :ready
+if /i "%~1"=="--web" goto web
 if /i "%~1"=="--check" goto verify
 ".venv\Scripts\python.exe" studio.py || goto fail
+exit /b 0
+:web
+".venv\Scripts\python.exe" web_assets.py || goto fail
+if not exist "webstudio\assets\sample.json" ".venv\Scripts\python.exe" web_studio.py --sample
+".venv\Scripts\python.exe" web_studio.py || goto fail
 exit /b 0
 :verify
 ".venv\Scripts\python.exe" -m unittest -v || exit /b 1

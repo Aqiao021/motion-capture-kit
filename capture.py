@@ -82,7 +82,7 @@ def hand_detector(mp,count=2):
         running_mode=vision.RunningMode.VIDEO,num_hands=count))
 
 
-def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=False, blade=None, weapon=None):
+def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=False, blade=None, weapon=None, *, max_seconds=None):
     import mediapipe as mp
     vision = mp.tasks.vision
     options = vision.PoseLandmarkerOptions(
@@ -95,6 +95,8 @@ def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=Fa
         detector = stack.enter_context(vision.PoseLandmarker.create_from_options(options))
         tracker = stack.enter_context(hand_detector(mp,4 if duo else 2)) if fingers else None
         for i,(time,rgb) in enumerate(frames(video,1440 if fingers or combat else 960)):
+            if max_seconds is not None and (time>=max_seconds or i>=max_seconds*120):
+                raise ValueError("请使用 60 秒以内且不超过 120 fps 的视频")
             last_ms = max(last_ms+1,round(time*1000))
             frame = mp.Image(image_format=mp.ImageFormat.SRGB,data=rgb)
             result = detector.detect_for_video(frame,last_ms)
