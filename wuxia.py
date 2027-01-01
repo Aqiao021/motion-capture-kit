@@ -17,6 +17,8 @@ NAMES = list(EXTENDED)
 
 
 def sequences():
+    from checks.arts import repertoire
+    yield from repertoire()
     root, angles, _ = combo.combination()
     q = {k: Rotation.from_euler('ZXY', angles[:, i], degrees=True) for i, k in enumerate(NAMES)}
     yield 'rush', '进步连拳与高踢', [(root,q,None)], [(20,'冲拳'),(50,'沉身'),(110,'高踢'),(162,'收势前追击')]
@@ -60,7 +62,7 @@ def build(dest):
         for key,title,actors,events in sequences():
             count=len(actors[0][0])
             clip=dict(id=key,title=title,frames=count,events=events,actors=[])
-            preview=dict(title=title,frames=count,events=events,actors=[])
+            preview=dict(id=key,title=title,frames=count,events=events,actors=[])
             for role,(root,q,weapon) in zip('AB',actors):
                 if len(root)!=count:
                     raise ValueError('Unsynchronized actors')

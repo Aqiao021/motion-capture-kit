@@ -13,14 +13,20 @@ input{flex:auto;accent-color:#8ce0ca;min-width:90px}p,output{color:#a4b9c0}foote
 <nav id="names"></nav>
 <video id="movie" hidden autoplay muted loop playsinline controls></video>
 <canvas id="stage"></canvas>
-<section><button id="mode" hidden>旋转看骨骼</button><button id="play">暂停</button><select id="speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option selected value="1">1×</option></select><input type="range" min="0" id="bar" aria-label="帧"><output id="stamp"></output></section>
+<section><button id="sequence">单招循环</button><button id="mode" hidden>旋转看骨骼</button><button id="play">暂停</button><select id="speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option selected value="1">1×</option></select><input type="range" min="0" id="bar" aria-label="帧"><output id="stamp"></output></section>
 <footer><nav id="cues"></nav><p>拖动画面旋转视角，切换招式自动播放，点下方节点暂停检查，再点播放继续。骨骼模式下青色为 A，橙色为 B。动作由程序编排，按 30 fps 同步播放。</p></footer>
 <script>
 const clips=/*CLIPS*/,edges=/*EDGES*/;
 const $=id=>document.getElementById(id),cv=$('stage'),ctx=cv.getContext('2d');
 if(location.protocol==='file:')$('get').hidden=true;
 const movie=$('movie');
-let clip,t=0,yaw=1.14,run=true,previous=null,preferVideo=true;
+let sequence=false,clip,t=0,yaw=1.14,run=true,previous=null,preferVideo=true;
+$('sequence').onclick=()=>{
+ sequence=!sequence;movie.loop=!sequence;
+ $('sequence').textContent=sequence?'全部连播':'单招循环';
+ $('sequence').classList.toggle('active',sequence);
+};
+movie.onended=()=>{if(sequence&&!movie.hidden)choose((clips.indexOf(clip)+1)%clips.length)};
 function setRun(value){
  run=value;previous=null;
  $('play').textContent=run?'暂停':'▶ 继续播放';
@@ -32,7 +38,7 @@ function start(){
 function showMode(){
  const video=!!clip.video&&preferVideo;
  movie.hidden=!video;cv.hidden=video;$('mode').hidden=!clip.video;
- $('mode').textContent=video?'旋转看骨骼':'看三维人偶';
+ $('mode').textContent=video?'旋转看骨骼':'看动作视频';
  if(video){
    movie.currentTime=t/30;
    movie.playbackRate=+$('speed').value;
@@ -64,7 +70,9 @@ function choose(i){
  }
 }
 clips.forEach((c,i)=>{const b=document.createElement('button');b.textContent=c.title;b.onclick=()=>choose(i);$('names').append(b)});
-choose(0);
+function openClip(){choose(Math.max(0,clips.findIndex(c=>'#'+c.id===location.hash)))}
+window.onhashchange=openClip;
+openClip();
 $('bar').oninput=e=>seek(+e.target.value);
 $('play').onclick=()=>{if(run)pause();else start()};
 cv.onpointerdown=e=>cv.setPointerCapture(e.pointerId);
@@ -72,14 +80,18 @@ cv.onpointermove=e=>{if(cv.hasPointerCapture(e.pointerId))yaw+=e.movementX*.012}
 function draw(now){
  const elapsed=previous===null?0:Math.max(0,Math.min(100,now-previous));
  if(!movie.hidden)t=Math.min(clip.frames-1,Math.max(0,Math.round(movie.currentTime*30)));
- else if(run)t=(t+elapsed*.03*Number($('speed').value))%clip.frames;
+ else if(run){
+   t+=elapsed*.03*Number($('speed').value);
+   if(t>=clip.frames&&sequence)choose((clips.indexOf(clip)+1)%clips.length);
+   else t%=clip.frames;
+ }
  previous=now;
  const f=Math.floor(t);$('bar').value=f;$('stamp').textContent=f+' / '+(clip.frames-1)+' 帧';
  if(!movie.hidden){requestAnimationFrame(draw);return}
- const w=cv.clientWidth*2,h=cv.clientHeight*2,k=Math.min(w/(clip.actors.length===1?3.1:4.6),h/2.65);
+ const w=cv.clientWidth*2,h=cv.clientHeight*2,k=Math.min(w/(clip.actors.length===1?4.2:4.8),h/3.7);
  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
  ctx.clearRect(0,0,w,h);
- const project=([x,y,z])=>[w/2+k*(x*Math.cos(yaw)+z*Math.sin(yaw)),h*.81-k*(y+.155*(x*Math.sin(yaw)-z*Math.cos(yaw)))];
+ const project=([x,y,z])=>[w/2+k*((clip.actors.length===1 ? .46 : 0)+x*Math.cos(yaw)+z*Math.sin(yaw)),h*.81-k*(y+.155*(x*Math.sin(yaw)-z*Math.cos(yaw)))];
  function line(a,b,color,width){
   ctx.beginPath();ctx.moveTo(...project(a));ctx.lineTo(...project(b));ctx.lineCap='round';ctx.lineWidth=k*width;ctx.strokeStyle=color;ctx.stroke()
  }
@@ -95,7 +107,7 @@ function draw(now){
     const dist=v=>Math.hypot(...v.map((x,j)=>x-base[j]));
     const hands=/*HANDS*/.map(j=>p[j]);
     const wrist=hands.sort((a,b)=>dist(a)-dist(b))[0];
-    line(wrist,base,'#c09b65',.031);
+    if(dist(wrist)<.24)line(wrist,base,'#c09b65',.031);
     line(...weapon[f],'#fff6cf',.023)
   }
  });

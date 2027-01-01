@@ -15,7 +15,7 @@ class Wuxia(unittest.TestCase):
             with ZipFile(Path(tmp)/'Wuxia.zip') as z:
                 self.assertIsNone(z.testzip())
                 manifest=json.loads(z.read('manifest.json'))
-                self.assertEqual(len(manifest['clips']),5)
+                self.assertEqual(len(manifest['clips']),12)
                 self.assertEqual(len(manifest['bones']),51)
                 self.assertNotIn(b'/*HANDS*/',z.read('Wuxia.html'))
                 for clip in manifest['clips']:
@@ -34,3 +34,20 @@ class Wuxia(unittest.TestCase):
                         self.assertLess((actual.inv()*expected).magnitude().max(),1e-6)
                         if track['weapon'] is not None:
                             self.assertEqual(np.shape(track['weapon']),(n,2,3))
+
+    def test_duel_events(self):
+        from checks.arts import repertoire
+        from checks.strike import impacts
+        clips={key:actors for key,_,actors,_ in repertoire()}
+        self.assertEqual(len(clips['vortex'][0][0]),226)
+        for name,events in [('rebound',[(14,1),(31,0)]),('dodge',[(51,0)])]:
+            for hit in impacts([a[2] for a in clips[name]],events):
+                self.assertTrue(all(.1<t<.95 for t in hit['fractions']))
+                self.assertLess(abs(hit['shaft_gap_mm']),4)
+        self.assertLess(clips['finish'][1][0][-1,1],.18)
+        root,q,blade=clips['summon'][0]
+        from skeleton import forward
+        distance=np.linalg.norm(blade[:,0]-forward(root,q)['RightHand'],axis=1)
+        self.assertGreater(distance.max(),1.5)
+        self.assertLess(distance[84],.18)
+        np.testing.assert_allclose(np.linalg.norm(blade[:,1]-blade[:,0],axis=1),.68,atol=1e-6)

@@ -13,6 +13,12 @@ s = bpy.context.scene
 s.render.fps = 30
 s.frame_start,s.frame_end = 1,142 if strike else 282 if relay else 91 if clash else 130
 actors = 'AB'
+catalog = '--catalog' in sys.argv
+if catalog:
+    clip_id=sys.argv[sys.argv.index('--catalog')+1]
+    clip=next(c for c in json.loads((folder/'manifest.json').read_text(encoding='utf8'))['clips'] if c['id']==clip_id)
+    actors=actors[:len(clip['actors'])]
+    s.frame_end=clip['frames']
 if strike and (folder/'moves.json').exists():
     moves = json.loads((folder/'moves.json').read_text())
     s.frame_end = moves['frames']
@@ -90,7 +96,7 @@ def support_keys():
 
 rigs = []
 for i,name in enumerate(actors):
-    bpy.ops.import_anim.bvh(filepath=str(folder/(name+'.bvh')),axis_forward='-Z',axis_up='Y',
+    bpy.ops.import_anim.bvh(filepath=str(folder/((clip_id+'_' if catalog else '')+name+'.bvh')),axis_forward='-Z',axis_up='Y',
                             frame_start=1,rotate_mode='QUATERNION',global_scale=1.)
     arm = bpy.context.object
     arm.name = name
@@ -353,7 +359,7 @@ def inspect():
     s.frame_set(1)
 
 
-if '--quick' not in sys.argv:
+if not catalog and '--quick' not in sys.argv:
     inspect()
 if '--audit' in sys.argv:
     sys.exit(0)
@@ -388,7 +394,11 @@ s.render.resolution_x,s.render.resolution_y = 1280,720
 s.render.resolution_percentage = 100
 s.render.image_settings.file_format = 'JPEG'
 s.render.image_settings.quality = 97
-if '--sample' in sys.argv:
+if catalog:
+    import runpy
+    render=runpy.run_path(str(Path(__file__).with_name('arts_render.py')))['render']
+    render(s,c,folder,clip,mat)
+elif '--sample' in sys.argv:
     frames = (1,12,23,32,45,52,58,62,69,78) if clash else (1,20,38,46,51,57,64,78,95,107)
     if relay:
         frames = (1,18,30,45,55,64,96,140,188,220)

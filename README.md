@@ -44,9 +44,19 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python ch
 
 ### 武侠动作库
 
-完整工作台启动时生成动作库。也可运行 python wuxia.py 后打开 webstudio/assets/Wuxia.html。五组素材整理自项目已有的连拳、对剑、闪避、腾空与倒地编排，独立于视频提取。Wuxia.zip 包含预览、9 条 BVH、9 条 JSON 轨道及 manifest.json。按清单的父子关系、局部四元数和髋部位移重放。双人共用原点与时间轴，武器轴使用世界坐标。换体型后需重定向并复查接触，事件只作节奏参考。
+完整工作台启动时生成动作库。也可运行 python wuxia.py 后打开 webstudio/assets/Wuxia.html。十二组素材包括双人舞剑、弹反、隔空掌、闪避、御剑、空中双旋、剑腿连式与原来的五组动作，独立于视频提取。Wuxia.zip 包含预览、21 条 BVH、21 条 JSON 轨道及 manifest.json。按清单的父子关系、局部四元数和髋部位移重放。双人共用原点与时间轴，武器轴使用世界坐标。换体型后需重定向并复查接触，事件只作节奏参考。
 
 切换招式会自动从头播放。点击动作节点或拖动进度条会暂停，点「继续播放」即可恢复。默认提供可旋转的骨骼视图。如需集成预渲染的人偶，在 webstudio/assets/previews 放入与动作编号对应、同帧数的 30 fps 静音 MP4（rush、press、slip、clash、sweep），再运行 python wuxia.py。视频会嵌入 HTML 和 ZIP，有视频的招式默认显示人偶，可切换骨骼视图。
+
+点击「单招循环」切换至「全部连播」。网址末尾追加 #vortex、#rebound、#finish、#dodge、#summon、#cyclone 或 #chain 可直达对应招式。腾身避扫按原剪辑的 226 帧时间表重新采样。弹反、闪避和破岳掌基于现有对练重新编排。飞星回掌需在第 20 帧释放武器，第 84 帧重新绑定，飞行时按 JSON 的世界坐标驱动。破岳掌的气环只在演示中显示。
+
+公开仓库提供骨骼预览和渲染脚本。重做训练人偶视频时，先将 Wuxia.zip 解压至 output/arts，再按示例运行。替换 rebound 为相应动作编号即可。脚本使用 Blender 5.3 的工作台渲染，原舞剑剪辑的场景和运镜只在本地演示包中。
+
+```sh
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --catalog rebound output/arts
+ffmpeg -framerate 30 -start_number 1 -i output/arts/rebound/%04d.jpg -an -c:v libx264 -pix_fmt yuv420p webstudio/assets/previews/rebound.mp4
+python wuxia.py
+```
 
 ## 三人剑阵
 
