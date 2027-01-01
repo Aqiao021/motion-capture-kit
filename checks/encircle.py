@@ -112,9 +112,15 @@ def footpath(actor,j,root,yaw):
     return position,R.from_euler('YX',np.column_stack((heading,tilt)),degrees=True)
 
 
-def pose(actor):
+def pose(actor,spacing=()):
     route = np.array(ROUTES[actor])
     x,z,yaw,h,pitch,roll = PchipInterpolator(route[:,0],route[:,1:])(T).T
+    for row in spacing:
+        if row['actor']=='ABC'[actor]:
+            start,end = row['start'],row['end']
+            w = ramp(start-20,start-6)-ramp(end+6,end+23)
+            x += w*row['delta'][0]
+            z += w*row['delta'][1]
     if actor==0:
         u = np.clip((T-96)/20,0,1)
         flight = (T>=96)&(T<=116)
@@ -171,14 +177,20 @@ def pose(actor):
     return root,q,feet
 
 
-def build(folder):
+def build(folder,spacing=()):
     folder.mkdir(parents=True,exist_ok=False)
     report = {}
+    motion = {}
     for i,name in enumerate('ABC'):
-        root,q,feet = pose(i)
+        root,q,feet = pose(i,spacing)
         rig = accessories(root,q,i,turning=True)
         pts = forward(root,q,rig)
         np.savez(folder/(name+'.npz'),**pts)
+        heading = q["Hips"].apply([0,0,1])
+        yaw = np.unwrap(np.arctan2(heading[:,0],heading[:,2]))
+        motion[name] = dict(hips_xyz_m=root.round(6).tolist(),yaw_rad=yaw.round(6).tolist(),
+                            planted={side:(ankle[:,1]<.06501).tolist()
+                                     for (side,_),(ankle,_) in zip(SIDES,feet)})
         support = []
         for (side,_),(ankle,_) in zip(SIDES,feet):
             planted = ankle[:,1]<.06501
@@ -192,6 +204,7 @@ def build(folder):
             warnings.filterwarnings('ignore',message='Gimbal lock detected.*')
             angles = np.stack([np.degrees(np.unwrap(q[k].as_euler('ZXY'),axis=0)) for k in rig],axis=1)
         write_bvh(folder/(name+'.bvh'),root,angles,FPS,rig)
+    (folder/'root_motion.json').write_text(json.dumps(dict(fps=FPS,axes='Y up, +Z forward',actors=motion)))
     (folder/'moves.json').write_text(json.dumps(dict(actors="ABC",frames=len(T),fps=FPS,
         clips=CLIPS,metrics=report,beats=[dict(actor="ABC"[i],frame=f+1,side=SIDES[j][0],move=k)
                                          for i,f,j,k in BLOWS]),indent=2))
@@ -201,4 +214,4 @@ def build(folder):
 
 
 if __name__=='__main__':
-    build(Path(sys.argv[1]))
+    build(Path(sys.argv[1]),json.loads(Path(sys.argv[2]).read_text()) if len(sys.argv)>2 else ())
