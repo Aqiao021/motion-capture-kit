@@ -46,6 +46,8 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python ch
 
 完整工作台启动时生成动作库。也可运行 python wuxia.py 后打开 webstudio/assets/Wuxia.html。五组素材整理自项目已有的连拳、对剑、闪避、腾空与倒地编排，独立于视频提取。Wuxia.zip 包含预览、9 条 BVH、9 条 JSON 轨道及 manifest.json。按清单的父子关系、局部四元数和髋部位移重放。双人共用原点与时间轴，武器轴使用世界坐标。换体型后需重定向并复查接触，事件只作节奏参考。
 
+切换招式会自动从头播放。点击动作节点或拖动进度条会暂停，点「继续播放」即可恢复。默认提供可旋转的骨骼视图。如需集成预渲染的人偶，在 webstudio/assets/previews 放入与动作编号对应、同帧数的 30 fps 静音 MP4（rush、press、slip、clash、sweep），再运行 python wuxia.py。视频会嵌入 HTML 和 ZIP，有视频的招式默认显示人偶，可切换骨骼视图。
+
 ## 三人剑阵
 
 在工作台选好 Blender 和输出目录，点「三人剑阵」，按主角、左侧对手、右侧对手顺序选三份战斗绑定 GLB，可重复选择。当前只适配云清霜、谢无尘这套单位为米、静置关节无旋转的 Hair / Coat 骨架。请使用未带武器的原始绑定文件。模型不随仓库分发。

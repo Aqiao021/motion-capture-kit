@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZIP_DEFLATED
 import json
+import base64
 import warnings
 
 import numpy as np
@@ -80,6 +81,9 @@ def build(dest):
                 clip['actors'].append(dict(role=role,bvh=path.name,track=name))
                 points=forward(root,q,EXTENDED)
                 preview['actors'].append(dict(joints=np.stack([points[k] for k in RIG],axis=1).round(4).tolist(),weapon=rod))
+            movie=dest/'previews'/(key+'.mp4')
+            if movie.is_file():
+                preview['video']='data:video/mp4;base64,'+base64.b64encode(movie.read_bytes()).decode()
             previews.append(preview)
             layout['clips'].append(clip)
         z.writestr('manifest.json',dump(layout))
