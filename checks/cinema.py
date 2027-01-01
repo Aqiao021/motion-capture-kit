@@ -19,7 +19,8 @@ arms = [bpy.data.objects[n] for n in 'AB']
 weight = (D.source/'weight.json').exists()
 exchange_file = D.source/'disarm.json'
 exchange = json.loads(exchange_file.read_text()) if exchange_file.exists() else None
-expected = [18,27,37,88] if exchange else [18,27,37,88,105] if weight else [23,33,65,78,103]
+shared = exchange and exchange.get("shared")
+expected = [] if shared else [18,27,37,88] if exchange else [18,27,37,88,105] if weight else [23,33,65,78,103]
 assert D.fps == 30 and [e['frame'] for e in D.events] == expected
 if sys.argv[-2] != 'stock':
     outfit(Path(sys.argv[-2]).resolve(),flow=weight)
@@ -41,6 +42,11 @@ if exchange:
              (61,49),(67,52),(81,64),(96,72),(107,81),(114,88),(120,89),
              (131,95),(149,102),(159,109),(170,112),(178,119),(181,122),
              (190,125),(202,136),(219,142)]
+if shared:
+    knots = [(0,1),(16,12),(23,21),(32,25),(43,36),(49,43),(62,54),
+             (72,58),(83,63),(92,68),(102,73),(109,78),(123,82),
+             (133,87),(146,98),(151,105),(156,108),(165,110),
+             (176,121),(183,125),(194,129),(215,142)]
 master = weight and '--master' in sys.argv
 if master:
     knots = [(0,1),(141,142)]
@@ -167,8 +173,10 @@ def trail(i):
         keys.eval_time = key.frame
         keys.keyframe_insert('eval_time',frame=f+1)
 
-trail(0)
-trail(1)
+if not shared:
+    trail(0)
+if not (master and shared):
+    trail(1)
 
 # Position offsets relative to subject, target, focal lengths and roll.
 shots = [
@@ -197,8 +205,19 @@ if exchange:
         (132,'Catch',(-3.41,.55,-.2),(-3.1,-.71,.16),(0,.08,1.85),(0,.5,1.58),24,29,.025),
         (165,'Counter',(-3.28,-1.3,-.4),(-3.73,.32,-.38),(0,.1,1.22),(0,-.15,1.04),26,26,-.035),
         (189,'Finish',(-3.81,1.18,.43),(-4.72,-.84,.68),(0,-.28,1),(0,-.44,.98),26,30,0)]
+if shared:
+    shots = [
+        (0,'Approach',(-3.95,1.69,.18),(-3.76,.18,-.3),(0,0,1.1),(0,0,1.05),26,28,-.025),
+        (30,'Sidestep',(-1.55,-.65,4.1),(-1.89,.42,3.58),(0,0,.98),(0,0,1.14),27,30,.055),
+        (51,'Contact',(-2.78,-.97,.12),(-2.31,.24,-.16),(0,0,1.35),(-.06,0,1.21),36,37,0),
+        (85,'Contest',(-2.65,1.68,.27),(-2.56,.26,-.09),(0,0,1.32),(0,0,1.24),39,36,-.05),
+        (126,'Take',(-3.58,-.71,-.62),(-3.81,-1.52,-.57),(0,0,1.01),(0,0,.99),26,26,.04),
+        (148,'Turn',(-3.5,.78,.12),(-3.57,.1,.18),(0,-.05,1.06),(0,-.38,1.03),29,29,-.04),
+        (172,'Fall',(-3.89,.33,1.38),(-4.33,-1.44,1.96),(0,-.56,.83),(0,-.72,.63),28,30,0)]
 if master:
     shots = [(0,'Study',(-5,0,.25),(-5,0,.25),(0,-.18,1.23),(0,-.18,1.23),28,28,0)]
+if master and shared:
+    shots = [(0,'Study',(-5,0,.35),(-5,0,.35),(0,-.48,1.06),(0,-.48,1.06),30,30,0)]
 cams = []
 for k,(start,name,a,b,c,d,L,R,roll) in enumerate(shots):
     cam = bpy.data.objects.new(name,bpy.data.cameras.new(name))
@@ -209,7 +228,7 @@ for k,(start,name,a,b,c,d,L,R,roll) in enumerate(shots):
     for f in range(start,end):
         w = (f-start)/(end-start)
         w = .45*w+.55*w*w*(3-2*w)
-        pulse = sum(exp(-.53*(f+1-h))*cos(2.4*(f+1-h)) for h in hits+([at(81),at(109),at(122)] if exchange else [at(81),at(126)] if weight else [at(41)]) if h<=f+1)
+        pulse = sum(exp(-.53*(f+1-h))*cos(2.4*(f+1-h)) for h in hits+([at(42),at(63),at(108),at(129)] if shared else [at(81),at(109),at(122)] if exchange else [at(81),at(126)] if weight else [at(41)]) if h<=f+1)
         if master:
             pulse = 0.
         target = V(c).lerp(V(d),w)+V((0,.012,.032))*pulse
@@ -223,7 +242,8 @@ for k,(start,name,a,b,c,d,L,R,roll) in enumerate(shots):
         cams.append(cam)
 
 (out/'timeline.json').write_text(json.dumps(dict(fps=30,source=time.tolist(),hits=hits,
-    **(dict(landings=[at(81),at(109),at(122)],bind=[at(37),at(52)],release=at(89),catch=at(109),counter=at(122)) if exchange else dict(landings=[at(81),at(126)],bind=[at(37),at(52)]) if weight else dict(kick=at(41))),
+    **(dict(shared=True,landings=[at(i) for i in (22,42,63,78,108,125,129)],
+            bind=[at(58),at(82)],catch=at(58),release=at(82),counter=at(108)) if shared else dict(landings=[at(81),at(109),at(122)],bind=[at(37),at(52)],release=at(89),catch=at(109),counter=at(122)) if exchange else dict(landings=[at(81),at(126)],bind=[at(37),at(52)]) if weight else dict(kick=at(41))),
     shots=[[r[0]+1,r[1]] for r in shots]),indent=2))
 s.render.resolution_x = 1440
 s.render.resolution_y = 640
@@ -240,6 +260,8 @@ sample = ([1,16,22,36,46,56,68,82,92,102,112,120,129,134,138,165,181,194,220] if
           [1,28,33,46,48,70,75,100,139,141,168,171,218,250,252,324])
 if exchange:
     sample = [22,44,59,95,114,120,125,131,137,145,153,160,166,173,179,182,190,200,219]
+if shared:
+    sample = [1,24,36,50,62,73,83,94,109,123,137,150,157,168,176,181,185,194,201,215]
 if master:
     sample = [1,18,37,51,63,72,81,88,105,115,126,142]
 for f in (sample if '--sample' in sys.argv else range(1,n+1)):

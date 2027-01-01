@@ -114,6 +114,9 @@ def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=Fa
             size = (rgb.shape[1],rgb.shape[0])
             if prop:
                 marks.append(markers(rgb))
+            elif blade=="Auto":
+                from unmarked import observe
+                marks.append(observe(rgb,{k:detections[j][1] for k,j in chosen.items()}))
             elif blade:
                 from blade import straight_prop
                 mark = np.full((2,2),np.nan)
@@ -177,7 +180,9 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
         if not target or not foot_lock or blade or prop or combat:
             raise ValueError("深蹲衣摆仅用于已适配的空手角色，请开启防滑并关闭道具和打斗")
         planted = True
-    if blade and (prop or blade not in ("Left","Right")):
+    if blade=="Auto" and not duo:
+        raise ValueError("自动换手需同时开启双人模式")
+    if blade and (prop or blade not in ("Left","Right","Auto")):
         raise ValueError("无标直杆请选择左手或右手，且不要同时启用双色道具")
     if finger_skin:
         complete = fingers = True
@@ -213,7 +218,7 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
         report["dynamic"] = bool(dynamic)
         report["fabric"] = fabric
         report["complete_rig"] = bool(complete)
-        if (prop and not duo) or (blade and i==0):
+        if (prop and not duo) or (blade in ("Left","Right") and i==0):
             report["prop"] = prop_track(raw[0],marks,raw[2],np.arange(len(pos))/fps,blade)
             report["prop"]["mode"] = "straight" if blade else "markers"
         prepared.append((raw,pos,angles,report))
@@ -222,11 +227,15 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
         offset[1] = 0
         prepared[1][1][:] += offset
         prepared[1][3]["stage_offset"] = offset.tolist()
-    if duo and prop:
+    if duo and (prop or blade=="Auto"):
         if len(prepared[0][1])!=len(prepared[1][1]):
             raise ValueError("双人动画时间轴不一致")
-        props,segments = exchange_track(tracks[0][0],marks,[r[2] for r in tracks],
-                                        np.arange(len(prepared[0][1]))/fps,uncertain)
+        grid = np.arange(len(prepared[0][1]))/fps
+        if blade=="Auto":
+            from unmarked import resolve
+            props,segments,_ = resolve(tracks[0][0],marks,grid,uncertain)
+        else:
+            props,segments = exchange_track(tracks[0][0],marks,[r[2] for r in tracks],grid,uncertain)
         for v,p in zip(prepared,props):
             v[3]['prop'] = p
             v[3]['ownership'] = segments
@@ -289,7 +298,7 @@ if __name__ == "__main__":
     parser.add_argument("--no-foot-lock",dest="foot_lock",action="store_false")
     parser.add_argument("--duo",action="store_true",help="双人分别输出")
     parser.add_argument("--hfov",type=float,help="固定机位水平视场角，单位度")
-    parser.add_argument("--blade",choices=["Left","Right"],help="第一人持直杆道具的手，无色标实验模式")
+    parser.add_argument("--blade",choices=["Left","Right","Auto"],help="Left/Right 指定第一人的手，Auto 配合 --duo 检测单把直剑换手")
     parser.add_argument("--prop",action="store_true",help="追踪青色握柄和洋红尖端")
     parser.add_argument("--complete",action="store_true",help="为角色补充缺失的辅助骨")
     parser.add_argument("--dynamic",action="store_true",help="动态衣发、转身惯性和双支撑重心修正，不强制定桩")

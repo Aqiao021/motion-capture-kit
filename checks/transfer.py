@@ -6,10 +6,12 @@ import director as D
 def bake(arms,exchange):
     scene = D.scene
     start,end = exchange['release'],exchange['catch']
+    shared = exchange.get("shared",False)
+    tail = -.25 if shared else -.15
     vs,fs,slots = [],[],[]
     for material,rows in enumerate([
-            [(-.15,.016,.016),(.115,.016,.016)],
-            [(-.16,.024,.02),(-.125,.024,.02)],
+            [(tail,.016,.016),(.115,.016,.016)],
+            [(tail-.01,.024,.02),(tail+.025,.024,.02)],
             [(.094,.075,.02),(.125,.075,.02)],
             [(.12,.032,.009),(.63,.026,.009),(.745,.016,.009),(.805,.00015,.00015)]]):
         for j,(d,w,h) in enumerate(rows):
@@ -30,9 +32,10 @@ def bake(arms,exchange):
     def grip(i,f):
         scene.frame_set(f)
         arm = arms[i]
-        b = arm.pose.bones['LeftHand']
+        right = shared and i==0
+        b = arm.pose.bones['RightHand' if right else 'LeftHand']
         mat = arm.matrix_world @ b.matrix @ b.bone.matrix_local.inverted()
-        return mat @ (b.bone.head_local+V((.054,0,-.03))),mat.to_quaternion()
+        return mat @ (b.bone.head_local+V((-.054 if right else .054,exchange['offset'] if right else 0,-.03))),mat.to_quaternion()
 
     a,p = grip(1,start)
     b,q = grip(0,end)

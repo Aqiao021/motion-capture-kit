@@ -105,9 +105,9 @@ class Studio:
         blade = ttk.Frame(left)
         blade.pack(fill="x")
         self.blade = tk.StringVar(value="关闭")
-        ttk.Label(blade,text="无标直杆 · 第一人").pack(side="left")
+        ttk.Label(blade,text="无标直杆").pack(side="left")
         ttk.Combobox(blade,textvariable=self.blade,width=6,state="readonly",
-                     values=("关闭","左手","右手")).pack(side="left",padx=8)
+                     values=("关闭","左手","右手","双人自动")).pack(side="left",padx=8)
         self.fabric = tk.StringVar(value="关闭")
         self.costume = tk.StringVar(value="关闭")
         ttk.Combobox(blade,textvariable=self.costume,width=8,state="readonly",
@@ -223,7 +223,7 @@ class Studio:
         self.show3d.configure(state="disabled")
         self.inspect.configure(state="disabled")
         self.other = None
-        options["blade"] = {"左手":"Left","右手":"Right"}.get(self.blade.get())
+        options["blade"] = {"左手":"Left","右手":"Right","双人自动":"Auto"}.get(self.blade.get())
         options["fabric"] = {"轻纱":"silk","棉布":"cotton","厚布":"denim"}.get(self.fabric.get(),"auto")
         if self.costume.get()=="关闭":
             options["fabric"] = "auto"
@@ -420,6 +420,14 @@ class Studio:
             wrist = holder[prop["hands"][i] if "hands" in prop else prop["hand"]][i]
             c.create_line(*project(wrist)[:2],*project(wrist+.75*np.array([np.cos(a),np.sin(a),0]))[:2],
                           fill="#ffe589",width=3,arrow=tk.LAST)
+        if self.info.get("prop",{}).get("mode")=="unmarked":
+            both = [self.info,self.other_info] if self.other else [self.info]
+            state = []
+            for person,info in enumerate(both,1):
+                hands = info.get("prop",{}).get("hands",[])
+                if i<len(hands) and hands[i]:
+                    state.append(str(person)+("左手" if hands[i]=="LeftHand" else "右手"))
+            c.create_text(15,43,text="剑柄  "+(" + ".join(state) or "未确认"),anchor="w",fill="#ffe589")
         c.create_text(15,18,text="拖动旋转  ·  青色左侧  /  橙色右侧"+("  /  紫色第二人" if self.other else ""),
                       anchor="w",fill="#c9dbe1")
 

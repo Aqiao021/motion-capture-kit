@@ -177,6 +177,8 @@ def solve_pose(actor,root,pitch,yaw,roll,foot_path,events,weapon_path,free_offse
     return root,q,rod
 
 def impacts(rods,events=HITS):
+    if not events:
+        return []
     a,b = rods
     axes = np.stack((a[:,1]-a[:,0],b[:,0]-b[:,1]),axis=2)
     uv = np.einsum('ijk,ik->ij',np.linalg.pinv(axes),b[:,0]-a[:,0])

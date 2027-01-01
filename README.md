@@ -345,3 +345,26 @@ python checks/benchmark_handoff.py output/raw
 ```
 
 后两步在固定机位画面叠加投影色标，编码为视频再由 capture.frames 解码，在已知腕坐标条件下检查道具归属。benchmark.json 分开统计正确、误认和离手未分配帧。标记未模拟真实遮挡，本测试不测人体检测、双人身份识别或真人动捕精度。可运行 `python -m unittest test_handoff` 做小型回归测试。
+
+## 无标记直剑、贴身拆招与连续交接
+
+在桌面端勾选双人，把无标直杆设为“双人自动”，关闭双色道具。命令行可用 `python capture.py take.mp4 --duo --combat --blade Auto --fps 30`。适合固定镜头、四只手腕可见、画面中仅一件对比明显的直剑或直杆。两人同时接触一把剑时，game.json 的 ownership 会用加号连接两只手，如 `1.RightHand+2.LeftHand`。不确定帧为 null。侧身遮挡、运动模糊、背景栏杆、剑身对着镜头和多件武器都可能造成误判。
+
+检测器从人体腕点附近寻找亮、暗细长线条，结合轴向长度、手腕相对偏移和连续帧的手间距判断归属。它只估计画面内的方向和握持状态。自动模式依赖前后帧，适合离线处理。单人指定手和双色模式仍可用。
+
+### 生成空手夺剑样片
+
+样片由程序编排。红方空手侧闪并与蓝方拆招，第 58 至 82 帧两手共握同一柄，随后红方持剑反击，蓝方失衡倒地。仅有一件剑物体。游戏文件使用含独立剑轨道的 Duel.glb，两份 BVH 只保存人体及附属骨链。剪辑工程 Cinema.blend 与原速时间轴不同，映射见 timeline.json。
+
+```powershell
+python checks/clinch.py output/bind
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike --no-preview output/bind
+blender -b --disable-autoexec output/bind/Lab.blend --python-exit-code 1 --python checks/cinema.py -- stock output/edit_bind
+blender -b --disable-autoexec output/bind/Lab.blend --python-exit-code 1 --python checks/cinema.py -- --master stock output/raw_bind
+python checks/cinema_foley.py output/edit_bind
+blender -b --disable-autoexec output/raw_bind/Cinema.blend --python-exit-code 1 --python checks/project_handoff.py
+ffmpeg -framerate 30 -i output/raw_bind/frames/%04d.jpg -vf scale=960:426 -pix_fmt yuv420p -crf 15 output/raw_bind/study.mp4
+python checks/benchmark_clinch.py output/raw_bind
+```
+
+固定机位回测直接解码无色标视频，仅向识别器提供已知的肩、髋、腕投影。剑的投影和编排时序只用于评分。每帧必须同时满足持剑人、左右手、共握状态完全一致，以及有向剑轴误差不超过 5 度。未识别帧也计入分母。evaluation.json 记录逐帧角度误差与失败帧。不同角色和机位会影响结果。样片回测无法推断真人视频中的人体跟踪精度或三维剑尖位置。
