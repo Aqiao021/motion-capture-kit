@@ -240,3 +240,21 @@ python checks/strike_foley.py output/strike
 ```
 
 使用新输出目录。view 按 30 fps，close 按 15 fps 顺序拼接，配套 Strike.wav 为逐帧同步的合成音效。交锋记录见 impacts.json。火花只出现在近景回放。
+
+## 双短棍 · 虚招、闪避与反击
+
+本段先以高位虚招引出防守，再横扫、俯身、反撩格挡、直刺侧闪和重劈击退。源 BVH 为 30 fps，闪避发生在第 28、80 帧附近。第 47、60、110 帧预设为格挡。落空保留挥棍速度和破风声，格挡才触发停顿、反震和撞击音。沿用双短棍训练骨架与检查范围。没有从真人视频自动推断招式或受力。
+
+```powershell
+python -m unittest test_evade test_strike
+python checks/evade.py output/evade
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike output/evade
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/verify_relay.py -- output/evade
+blender -b --factory-startup --disable-autoexec output/evade/Lab.blend --python-exit-code 1 --python checks/evade_wide.py
+blender -b --factory-startup --disable-autoexec output/evade/Lab.blend --python-exit-code 1 --python checks/strike_close.py
+python checks/strike_foley.py output/evade
+```
+
+使用新输出目录。Blender 将相邻四元数统一到同一半球，按 120 fps 插值，补偿帧间鞋底下沉并检查全部 565 个时点。Lab.glb 和 Lab.blend 使用相同时间轴，导入时保留根位移。verified.json 中带 _blend 的项目比较所有采样的关节位置，其他项目比较原始 BVH 时间点。evasion.json 的距离为棍轴到头部或胸部参考点的距离，基准仅冻结下潜高度或侧移横坐标。数值不能当作角色网格间隙或连续碰撞保证。
+
+wide 以 60 fps 播放，接 close 以 30 fps 播放即为半速回看，两段配合 Strike.wav。view 保留 30 fps 侧面检查视角。

@@ -32,12 +32,65 @@ light = mat('Porcelain',(.81,.86,.9))
 alloy = mat('Titanium',(.25,.313,.39))
 glass = mat('Visor',(.008,.02,.032))
 yellow = mat('Marker',(1,.65,.101))
+evade = strike and (folder/'evasion.json').exists()
+def prepare_interpolation(arm):
+    """Track quaternion signs before adding quarter frames for fast passes."""
+    import numpy as np
+    curves = arm.animation_data.action.layers[0].strips[0].channelbags[0].fcurves
+    quat = {}
+    for curve in curves:
+        for k in curve.keyframe_points:
+            k.co.x = 1+4*(k.co.x-1)
+            k.interpolation = 'LINEAR'
+        if curve.data_path.endswith('rotation_quaternion'):
+            quat.setdefault(curve.data_path,[]).append(curve)
+        curve.update()
+    for group in quat.values():
+        prev = None
+        for keys in zip(*(c.keyframe_points for c in group)):
+            value = np.array([k.co.y for k in keys])
+            if prev is not None and value@prev<0:
+                value *= -1
+                for key,v in zip(keys,value):
+                    key.co.y = float(v)
+            prev = value
+        for curve in group:
+            curve.update()
+
+
+def support_keys():
+    """Compensate for interpolation below the floor between source frames."""
+    import numpy as np
+    for arm,suit in rigs:
+        pelvis = arm.pose.bones['Hips']
+        world = arm.matrix_world.to_3x3()@pelvis.bone.matrix_local.to_3x3()
+        up = world.inverted()@Vector((0,0,1))
+        ids = np.array([v.index for v in suit.data.vertices
+                        if suit.vertex_groups[v.groups[0].group].name.endswith('Foot')])
+        edits = []
+        for frame in range(1,s.frame_end+1):
+            if (frame-1)%4==0:
+                continue
+            s.frame_set(frame)
+            o = suit.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            xyz = np.empty(len(o.data.vertices)*3,dtype='f')
+            o.data.vertices.foreach_get('co',xyz)
+            floor = (xyz.reshape(-1,3)[ids]@np.array(o.matrix_world[2][:3])).min()+o.matrix_world[2][3]
+            edits.append((frame,pelvis.location.copy()+up*max(0.,-float(floor))))
+        for frame,location in edits:
+            pelvis.location = location
+            pelvis.keyframe_insert(data_path='location',frame=frame)
+    s.frame_set(1)
+
+
 rigs = []
 for i,name in enumerate('AB'):
     bpy.ops.import_anim.bvh(filepath=str(folder/(name+'.bvh')),axis_forward='-Z',axis_up='Y',
                             frame_start=1,rotate_mode='QUATERNION',global_scale=1.)
     arm = bpy.context.object
     arm.name = name
+    if evade:
+        prepare_interpolation(arm)
     arm.animation_data.action.name = folder.name+'_'+name
     color = mat('Cobalt',(.035,.30,.62)) if i else mat('Vermilion',(.89,.115,.048))
     led = mat('Lens',(.072,.92,1)) if i else yellow
@@ -175,6 +228,12 @@ if relay and not strike:
         rod.location = x,-z,y
         rod.keyframe_insert('location',frame=f)
 
+if evade:
+    s.frame_end = 1+4*(s.frame_end-1)
+    s.render.fps = 120
+    support_keys()
+
+
 def inspect():
     from mathutils.bvhtree import BVHTree
     import numpy as np
@@ -204,7 +263,8 @@ def inspect():
     gaps = {}
     labels = np.array([data[0][0].vertex_groups[v.groups[0].group].name for v in data[0][0].data.vertices])
     low = [[],[]]
-    for f in range(1,s.frame_end+1):
+    samples = range(1,s.frame_end+1)
+    for f in samples:
         s.frame_set(f)
         graph = bpy.context.evaluated_depsgraph_get()
         trees = []
@@ -260,7 +320,7 @@ def inspect():
     print('CONTACTS',contacts)
     print('GROUND',min(low[0]),min(low[1]))
     print('BELOW',[(y,f,k) for row in low for y,f,k in row if y<-.002][:15])
-    (folder/'surfaces.json').write_text(json.dumps(dict(extra=extras,gaps=gaps,overlap=contacts,ground=low),indent=2))
+    (folder/'surfaces.json').write_text(json.dumps(dict(samples=len(samples),extra=extras,gaps=gaps,overlap=contacts,ground=low),indent=2))
     s.frame_set(1)
 
 
@@ -303,10 +363,12 @@ if '--sample' in sys.argv:
     frames = (1,12,23,32,45,52,58,62,69,78) if clash else (1,20,38,46,51,57,64,78,95,107)
     if relay:
         frames = (1,18,30,45,55,64,96,140,188,220)
-    if strike:
+    if evade:
+        frames = (13,25,28,33,47,60,81,88,110,125)
+    elif strike:
         frames = (11,21,23,35,41,65,69,98,103,111)
     for j,f in enumerate(frames):
-        s.frame_set(f)
+        s.frame_set(1+4*(f-1) if evade else f)
         s.render.filepath = str(folder/('pose%d.jpg'%j))
         bpy.ops.render.render(write_still=True)
 else:
@@ -314,5 +376,11 @@ else:
     bpy.ops.export_scene.gltf(filepath=str(folder/'Lab.glb'),export_format='GLB',
         export_animations=True,export_animation_mode='ACTIVE_ACTIONS',export_frame_range=True,
         export_force_sampling=True)
-    s.render.filepath = str(folder/'view')+'/'
-    bpy.ops.render.render(animation=True)
+    if evade:
+        for f in range(1,s.frame_end+1,4):
+            s.frame_set(f)
+            s.render.filepath = str(folder/'view'/('%04d.jpg'%((f-1)//4+1)))
+            bpy.ops.render.render(write_still=True)
+    else:
+        s.render.filepath = str(folder/'view')+'/'
+        bpy.ops.render.render(animation=True)

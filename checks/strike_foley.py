@@ -8,6 +8,7 @@ from scipy.io.wavfile import write
 from scipy.signal import butter, sosfilt
 
 folder = Path(sys.argv[1])
+evade = (folder/'evasion.json').exists()
 events = json.loads((folder/'impacts.json').read_text())
 rate = 48000
 mix = np.zeros(426*1600)
@@ -39,6 +40,11 @@ for start,scale in [(0,1),(142,2)]:
         add(f,hit)
         add(f+1.44/scale,.119*hit)
         add(f+2.5/scale,.056*hit)
-    for frame in (20,29,32,49,62,74,90,105,111,116,124):
+    if evade:
+        for miss in json.loads((folder/'evasion.json').read_text()):
+            envelope = np.exp(-((t-.13*scale)/(.067*scale))**2)
+            add(miss['frame']-5,envelope*(.088*noise(160,650)+.031*noise(840,3300)))
+    steps = (24,28,40,52,58,67,78,84,97,110,117,123,129) if evade else (20,29,32,49,62,74,90,105,111,116,124)
+    for frame in steps:
         add(frame,(.065*noise(55,165)+.019*noise(310,1350))*np.exp(-t*25))
 write(folder/'Strike.wav',rate,(np.tanh(mix*1.48)*30300).astype(np.int16))

@@ -100,6 +100,22 @@ def motion(actor):
         h[91:106] = flight(T[91:106],91,105,.856,.77)
         z[91:106] = np.linspace(-1.14,-.54,15)
     root = np.column_stack((.033*np.sin(.22*T),h,z))
+    return solve_pose(actor,root,pitch,yaw,roll,feet,HITS,weapon_track(actor))
+
+
+def weapon_track(actor):
+    hy,hz,angle = path(ARM[actor])
+    lateral = np.full(len(T),.21 if actor else .247)
+    lateral += np.interp(T,[96,101,104,110],[0,.085,.085,0])
+    if actor:
+        lateral += np.interp(T,[66,68,72],[0,.115,0])
+    else:
+        lateral += np.interp(T,[79,85,88,95],[0,.145,.145,0])
+        lateral += np.interp(T,[104,108,118],[0,.132,0])
+    return hy,hz,angle,lateral*(1 if actor else -1),0*T
+
+
+def solve_pose(actor,root,pitch,yaw,roll,foot_path,events,weapon_path,free_offset=0.):
     def rot(y,x,r):
         return R.from_euler('YXZ',np.column_stack((y,x,r)),degrees=True)
     # The hips lead the ribcage into rotation. Absorb a blocked blow in stages.
@@ -109,15 +125,16 @@ def motion(actor):
     neck = rot(yaw*.55,pitch*.5,roll*.47)
     head = rot(yaw*.09,pitch*.12+4,roll*.18)
     spring = Recoil(20)
-    kicks = {f+1:(-3 if a==actor else -7,2*(-1)**actor,1) for f,a in HITS}
+    kicks = {f+1:(-3 if a==actor else -7,2*(-1)**actor,1) for f,a in events}
     head = R.concatenate([spring.step(r,1/FPS,kicks.get(i,(0,0,0))) for i,r in enumerate(head)])
     q = dict(Hips=hip,Spine=hip.inv()*spine,Chest=spine.inv()*chest,
              Neck=chest.inv()*neck,Head=neck.inv()*head)
     center = root+hip.apply([0,.16,0])+spine.apply([0,.18,0])
     for index,(side,s) in enumerate(SIDES):
-        y,d = feet(actor,index)
+        foot = foot_path(actor,index)
+        y,d = foot[:2]
         top = root+hip.apply([s*.095,0,0])
-        ankle = np.column_stack((s*.15+0*T,y,d))
+        ankle = np.column_stack((foot[2] if len(foot)>2 else s*.15+0*T,y,d))
         pole = np.column_stack((s*.14+0*T,d-top[:,2],top[:,1]-y))
         knee,end = hinge(top,ankle,pole,.43,.43)
         q[side+'UpLeg'] = swing([0,-1,0],hip.inv().apply(knee-top))
@@ -129,17 +146,10 @@ def motion(actor):
         q[side+'Shoulder'] = R.identity(len(T))
         weapon = index!=actor
         if weapon:
-            hy,hz,angle = path(ARM[actor])
-            lateral = np.full(len(T),.21 if actor else .247)
-            lateral += np.interp(T,[96,101,104,110],[0,.085,.085,0])
-            if actor:
-                lateral += np.interp(T,[66,68,72],[0,.115,0])
-            else:
-                lateral += np.interp(T,[79,85,88,95],[0,.145,.145,0])
-                lateral += np.interp(T,[104,108,118],[0,.132,0])
-            target = np.column_stack((s*lateral,hy,hz))
+            hy,hz,angle,lateral,azimuth = weapon_path
+            target = np.column_stack((lateral,hy,hz))
         else:
-            target = a+np.column_stack((s*(.09+.07*np.sin(T*.19)),.035+.11*np.cos(T*.18),
+            target = a+free_offset+np.column_stack((s*(.09+.07*np.sin(T*.19)),.035+.11*np.cos(T*.18),
                                         .344-.106*np.clip(abs(yaw)/33,0,1)))
         elbow,wrist = hinge(a,target,np.column_stack((s*.72+0*T,0*T-1,0*T-.5)),.29,.25)
         axis = [s,0,0]
@@ -148,7 +158,7 @@ def motion(actor):
         q[side+'ForeArm'] = swing(axis,upper.inv().apply(wrist-elbow))
         fore = upper*q[side+'ForeArm']
         if weapon:
-            hand = R.from_euler('X',-angle[:,None],degrees=True)*R.from_euler('Z',-90*s,degrees=True)
+            hand = R.from_euler('Y',azimuth[:,None],degrees=True)*R.from_euler('X',-angle[:,None],degrees=True)*R.from_euler('Z',-90*s,degrees=True)
             q[side+'Hand'] = fore.inv()*hand
             rod = np.stack([wrist+hand.apply([s*.054,-.030,l]) for l in (.125,.805)],axis=1)
         else:
@@ -166,12 +176,12 @@ def motion(actor):
         q['Hips'] = R.from_euler('Y',180,degrees=True)*q['Hips']
     return root,q,rod
 
-def impacts(rods):
+def impacts(rods,events=HITS):
     a,b = rods
     axes = np.stack((a[:,1]-a[:,0],b[:,0]-b[:,1]),axis=2)
     uv = np.einsum('ijk,ik->ij',np.linalg.pinv(axes),b[:,0]-a[:,0])
     results = []
-    for frame,attacker in HITS:
+    for frame,attacker in events:
         speed = np.linalg.norm(np.diff(rods[attacker][:,1],axis=0),axis=1)*FPS
         pa,pb = [rod[frame,0]+u*(rod[frame,1]-rod[frame,0]) for rod,u in zip(rods,uv[frame])]
         results.append(dict(frame=frame+1,attacker='AB'[attacker],before_mps=float(speed[frame-1]),
@@ -181,11 +191,11 @@ def impacts(rods):
     return results
 
 
-def build(folder):
+def build(folder,generate=motion,events=HITS):
     folder.mkdir(parents=True,exist_ok=False)
     rods = []
     for actor,name in enumerate('AB'):
-        root,q,rod = motion(actor)
+        root,q,rod = generate(actor)
         rods.append(rod)
         rig = accessories(root,q,actor)
         np.savez(folder/(name+'.npz'),**forward(root,q,rig))
@@ -193,7 +203,9 @@ def build(folder):
             warnings.filterwarnings('ignore',message='Gimbal lock detected.*')
             angles = np.stack([np.degrees(np.unwrap(q[k].as_euler('ZXY'),axis=0)) for k in rig],axis=1)
         write_bvh(folder/(name+'.bvh'),root,angles,FPS,rig)
-    (folder/'impacts.json').write_text(json.dumps(impacts(rods),indent=2))
+    (folder/'impacts.json').write_text(json.dumps(impacts(rods,events),indent=2))
+
+    return rods
 
 
 if __name__=='__main__':
