@@ -105,7 +105,7 @@ def footpath(actor,j,root,yaw):
         w = ramp(96,101)-ramp(111 if not j else 110,116)
         kick = pulse(110,5,5)*j
         local = np.column_stack((sign*(.19+.15*kick),-.43+.17*sign+.55*kick,.11+.74*kick))
-        goal = root+R.from_euler('Y',yaw,degrees=True).apply(local)
+        goal = root+R.from_euler('Y',yaw[:,None],degrees=True).apply(local)
         position += w[:,None]*(goal-position)
         heading += w*(yaw-heading)
         tilt = 17*w-42*kick
