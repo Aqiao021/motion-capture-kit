@@ -143,6 +143,8 @@ def nearest(times,t):
 
 class Reference:
     def __init__(self,path,folders,size):
+        path_weapon = folders[0]/"weapon.json"
+        self.weapon = json.loads(path_weapon.read_text(encoding="utf8"))["frames"] if path_weapon.exists() else []
         self.tracks = []
         for folder in folders:
             with np.load(folder/"landmarks.npz") as data:
@@ -186,4 +188,7 @@ class Reference:
             for j,k in LINKS:
                 if np.isfinite(xy[[j,k]]).all():
                     c.create_line(*xy[j],*xy[k],fill=color,width=2)
+        if i<len(self.weapon) and self.weapon[i]["endpoints_px"]:
+            a,b = np.array(self.weapon[i]["endpoints_px"])*[width,height]/self.size+[(w-width)/2,(h-height)/2]
+            c.create_line(*a,*b,fill="#ffd16c",width=3,arrow=tk.LAST)
         c.create_text(12,14,anchor="w",fill="white",text=f"原片  {t:.3f} s    第 {i+1} 帧  ·  原始检测")

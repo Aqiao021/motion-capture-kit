@@ -150,8 +150,13 @@ class Studio:
         self.canvas.bind("<Configure>",self.draw)
         self.canvas.bind("<ButtonPress-1>",self.press)
         self.canvas.bind("<B1-Motion>",self.orbit)
-        self.show3d = ttk.Button(right,text="在 Blender 中播放三维角色",state="disabled",command=self.view_mesh)
-        self.show3d.pack(fill="x",pady=3,before=self.panes,side="bottom")
+        actions = ttk.Frame(right)
+        actions.pack(fill="x",pady=3,before=self.panes,side="bottom")
+        ttk.Button(actions,text="打开动画 GLB",command=lambda:self.edit_mesh(True)).pack(side="left")
+        self.edit3d = ttk.Button(actions,text="三维修正与对比",command=self.edit_mesh,state="disabled")
+        self.edit3d.pack(side="left",fill="x",expand=True,padx=5)
+        self.show3d = ttk.Button(actions,text="在 Blender 中播放三维角色",state="disabled",command=self.view_mesh)
+        self.show3d.pack(side="right")
         self.inspect = ttk.Button(right,text="跳到下一处待复核动作",state="disabled",command=self.review)
         self.inspect.pack(fill="x",before=self.panes,side="bottom")
         self.flags = {}
@@ -175,6 +180,22 @@ class Studio:
         self.yaw = a+(event.x-x)*.012
         self.pitch = np.clip(b+(event.y-y)*.012,-1.5,1.5)
         self.draw()
+
+    def edit_mesh(self,browse=False):
+        if self.playing:
+            self.toggle()
+        path = (filedialog.askopenfilename(filetypes=[("烘焙动画","*.glb")])
+                if browse else self.folder/"character.glb")
+        if not path:
+            return
+        try:
+            from viewport import MeshWindow
+            game = Path(path).with_name("game.json")
+            rate = json.loads(game.read_text(encoding="utf8"))["fps"] if game.exists() else (
+                self.fps.get() if browse else self.rate)
+            MeshWindow(self.root,path,rate,0 if browse else round(self.slider.get()))
+        except Exception as exc:
+            messagebox.showerror("无法打开三维编辑器",str(exc))
 
     def view_mesh(self):
         current = round(self.slider.get())+1
@@ -281,6 +302,7 @@ class Studio:
             return messagebox.showwarning("目标角色","补辅助骨需要选择目标角色。")
         self.viewer = self.blender.get()
         self.show3d.configure(state="disabled")
+        self.edit3d.configure(state="disabled")
         self.inspect.configure(state="disabled")
         self.other = None
         options["blade"] = {"左手":"Left","右手":"Right","双人自动":"Auto"}.get(self.blade.get())
@@ -381,7 +403,8 @@ class Studio:
                     else:
                         notices.append(f"人物 {actor} · 已检查组合未发现穿模")
                 events = {"身份不确定":summary.get("identity_uncertain",[]),
-                          "躯干缺失":summary["lost_frames"],
+                          "遮挡补间":summary.get("recovered_frames",[]),
+                          "躯干缺失":list(set(summary["lost_frames"])-set(summary.get("recovered_frames",[]))),
                           "位移拟合失败":summary.get("camera",{}).get("rejected",[]),
                           "快速动作异常":sum(summary["rejected_spikes"].values(),[])}
                 for joint,frames in summary.get("corrected_crossings",{}).items():
@@ -411,6 +434,7 @@ class Studio:
                 if len(self.points)==21:
                     msg += "（不足，已保留身体）"
             if (self.folder/"character.blend").is_file():
+                self.edit3d.configure(state="normal")
                 msg += "\n已输出角色 BLEND、FBX 和 GLB"
             if report.get("drape") or report.get("dynamic"):
                 info = json.loads((self.folder/"mapping.json").read_text(encoding="utf8"))

@@ -12,6 +12,8 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 s = bpy.context.scene
 s.render.fps = 30
 s.frame_start,s.frame_end = 1,142 if strike else 282 if relay else 91 if clash else 130
+if strike and (folder/'moves.json').exists():
+    s.frame_end = json.loads((folder/'moves.json').read_text())['frames']
 s.world = bpy.data.worlds.new('Studio')
 s.world.color = (.54,.60,.69)
 

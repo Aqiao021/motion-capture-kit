@@ -56,6 +56,11 @@ for i,f in enumerate(data['hits']+(data['landings'] if heavy else [data['kick']]
 steps = (17,24,56,58,63,70,104,112,118,123,128) if heavy else (12,29,38,48,56,73,88,97,109,119,134)
 if data.get('shared'):
     steps = (19,29,40,47,51,55,89,94,99,107,116,123)
+    if data.get('lead'):
+        steps = (13,18,22,27,31,37,40,45,48,53,57,62,70,72,79,88)+tuple(p+data['lead'] for p in steps)
+        for pose in (23,44,54,69):
+            f = 1+int(np.argmin(abs(np.array(data['source'])-pose)))
+            add(f-6,.22*air(t,250,2800)*np.exp(-((t-.17)/.075)**2),.2)
     for event in ('catch','release'):
         add(data[event]-3,.054*air(t,390,2700)*np.exp(-((t-.11)/.07)**2),-.1)
     add(data['counter'],.068*np.exp(-6*t)*np.sin(2*np.pi*1750*t),.14)

@@ -47,9 +47,12 @@ if shared:
              (72,58),(83,63),(92,68),(102,73),(109,78),(123,82),
              (133,87),(146,98),(151,105),(156,108),(165,110),
              (176,121),(183,125),(194,129),(215,142)]
+lead = exchange.get("lead",0) if shared else 0
+if lead:
+    knots = [(0,1),(17,17),(21,23),(30,28),(43,41),(47,48),(57,54),(67,64),(71,70),(82,76)] + [(a+96,b+lead) for a,b in knots]
 master = weight and '--master' in sys.argv
 if master:
-    knots = [(0,1),(141,142)]
+    knots = [(0,1),(141+lead,142+lead)]
 x,y = np.array(knots).T
 v = np.diff(y)/np.diff(x)
 m = np.r_[v[0],2*v[:-1]*v[1:]/(v[:-1]+v[1:]),v[-1]]
@@ -60,7 +63,7 @@ u = (np.arange(n)-x[j])/h
 time = y[j]+(y[j+1]-y[j])*u*u*(3-2*u)+h*u*(1-u)*((1-u)*m[j]-u*m[j+1])
 assert np.all(np.diff(time)>0)
 def at(t):
-    return int(np.argmin(abs(time-t)))+1
+    return int(np.argmin(abs(time-(t+lead))))+1
 
 hits = [at(e['frame']) for e in D.events]
 def prepare_interpolation(arm):
@@ -117,7 +120,7 @@ def edge(i):
 
 # Sample in source time, so the tracer follows the actual curved swing through a ramp.
 paths = []
-for tick in range(565):
+for tick in range(565+4*lead):
     s.frame_set(1+tick//4,subframe=(tick%4)/4)
     paths.append([edge(0),edge(1)])
 paths = np.asarray(paths)
@@ -158,7 +161,7 @@ def trail(i):
         lag = np.linspace(0,1,13)
         a = np.maximum(0,idx-lag*(2+6*strength))
         k = a.astype(int)
-        samples = paths[k,i]+(paths[np.minimum(k+1,564),i]-paths[k,i])*(a-k)[:,None,None]
+        samples = paths[k,i]+(paths[np.minimum(k+1,len(paths)-1),i]-paths[k,i])*(a-k)[:,None,None]
         s.frame_set(f+1)
         samples[0] = edge(i)
         base,tip = samples[:,0],samples[:,1]
@@ -218,6 +221,12 @@ if master:
     shots = [(0,'Study',(-5,0,.25),(-5,0,.25),(0,-.18,1.23),(0,-.18,1.23),28,28,0)]
 if master and shared:
     shots = [(0,'Study',(-5,0,.35),(-5,0,.35),(0,-.48,1.06),(0,-.48,1.06),30,30,0)]
+if lead and not master:
+    shots = [
+        (0,'Circle',(-3.8,1.6,2.6),(-3.9,.5,1.65),(-.7,-.5,1),(-.23,-.26,1),27,29,0),
+        (27,'Pursuit',(-3.46,-1.9,.36),(-3.4,1.1,.1),(.05,-.1,1),(.5,.16,.94),26,25,.025),
+        (56,'Slip',(-2.4,1.85,3.12),(-3.8,.9,1.28),(.55,.32,.84),(.05,0,.98),23,26,-.02)
+    ]+[(a+96,*rest) for a,*rest in shots]
 cams = []
 for k,(start,name,a,b,c,d,L,R,roll) in enumerate(shots):
     cam = bpy.data.objects.new(name,bpy.data.cameras.new(name))
@@ -242,7 +251,7 @@ for k,(start,name,a,b,c,d,L,R,roll) in enumerate(shots):
         cams.append(cam)
 
 (out/'timeline.json').write_text(json.dumps(dict(fps=30,source=time.tolist(),hits=hits,
-    **(dict(shared=True,landings=[at(i) for i in (22,42,63,78,108,125,129)],
+    **(dict(shared=True,lead=lead,landings=[at(i) for i in (22,42,63,78,108,125,129)],
             bind=[at(58),at(82)],catch=at(58),release=at(82),counter=at(108)) if shared else dict(landings=[at(81),at(109),at(122)],bind=[at(37),at(52)],release=at(89),catch=at(109),counter=at(122)) if exchange else dict(landings=[at(81),at(126)],bind=[at(37),at(52)]) if weight else dict(kick=at(41))),
     shots=[[r[0]+1,r[1]] for r in shots]),indent=2))
 s.render.resolution_x = 1440

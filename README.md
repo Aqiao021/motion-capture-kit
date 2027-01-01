@@ -2,6 +2,28 @@
 
 用手机拍一个全身动作，在 Windows 上生成可编辑的骨骼动画。适合先试做挥手、下蹲、起跳和原地跑步，再把动作重定向到角色。支持 Windows 桌面界面和命令行，可直接在 Blender 中继续编辑。
 
+## 三维修正与走位样片
+
+Windows 工作台点「打开动画 GLB」，或提取后点「三维修正与对比」。双人分别提取时可用「打开动画 GLB」读取 actor-2/character.glb。使用工程旁的 game.json 帧率，独立文件需先在主界面选好原始帧率。编辑器针对工作台生成的单动画、逐帧烘焙、未压缩 GLB。需要 Windows OpenGL，使用网格及基础色预览，贴图、材质效果与表情请在 Blender 中验收。
+
+左侧是原动作，右侧是实时修正。拖动空白处旋转，滚轮缩放。暂停后拖右侧金色关节，腕和踝会带动上游两节，肘、膝及头部通过父骨旋转调整。过渡半径 0 只改当前帧，4 向两侧各渐变四帧。Ctrl+Z 撤销。保存时另存 GLB，原 BVH、FBX、接触报告和武器轨道不改写。编辑后请复核足底和握柄，手腕变动不会自动重算武器或布料。
+
+双人模式仅在同一人物前后观测可信、两端相隔至多 0.34 秒时进行速度受限补间，原始检测保留在 landmarks.npz。quality.json 的 recovered_frames 是估计值，复核按钮可定位。长时遮挡仍可能失败，无法保证交叉后身份正确。
+
+勾选「双色道具」或选择「无标直杆」可输出独立 weapon.json，保存源时间、图像尺寸和二维端点，黄色线显示在原片上。双色模式可以跟踪离手标记。双人自动模式先从手腕附近定位直剑，丢失腕点后会在预测位置重新查找图像证据。无法确认则记为空，不据此指定持有人。该文件不提供三维深度。
+
+### 复现双人走位
+
+```powershell
+python checks/footwork.py output/advance
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike --no-preview output/advance
+blender -b --disable-autoexec output/advance/Lab.blend --python-exit-code 1 --python checks/cinema.py -- stock output/chase
+python checks/cinema_foley.py output/chase
+ffmpeg -framerate 30 -i output/chase/frames/%04d.jpg -i output/chase/Duel.wav -pix_fmt yuv420p output/chase/Footwork.mp4
+```
+
+使用 Blender 5.3。stock 为公开人偶。Duel.glb 保留两名角色与独立剑物体。moves.json 使用从 1 开始且包含末帧的片段范围，steps 为从 0 开始的脚步关键帧。原速 232 帧，剪辑 312 帧，两者通过 timeline.json 对照。动作由程序编排。
+
 ## 本地动捕工作台
 
 双击 `start.cmd`。先选全身动作视频，再选 Blender 和自己的已蒙皮 GLB / FBX（单套人形骨架）。视频与角色均留在本地。首次安装依赖及下载识别模型需要网络。

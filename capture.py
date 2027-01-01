@@ -13,6 +13,7 @@ import zipfile
 import av
 import numpy as np
 
+from continuity import Weapon, recover
 from tracking import Cast, torso, markers, perspective, prop_track, exchange_track
 from skeleton import CORE, RIG, solve, write_bvh
 from fingers import associate, attach, EXTENDED
@@ -81,7 +82,7 @@ def hand_detector(mp,count=2):
         running_mode=vision.RunningMode.VIDEO,num_hands=count))
 
 
-def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=False, blade=None):
+def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=False, blade=None, weapon=None):
     import mediapipe as mp
     vision = mp.tasks.vision
     options = vision.PoseLandmarkerOptions(
@@ -124,6 +125,8 @@ def estimate(video,model,progress,fingers=False,combat=False, duo=False, prop=Fa
                     xy = detections[chosen[0]][1]
                     mark = straight_prop(rgb,xy[15+int(blade=="Right")],torso(xy,rgb)[1])
                 marks.append(mark)
+            if weapon is not None and marks:
+                weapon.push(time,rgb,marks[-1],blade=="Auto")
             results = tracker.detect_for_video(frame,last_ms) if tracker else None
             record = {}
             if tracker and duo and chosen:
@@ -196,20 +199,24 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
     if video.suffix.lower() not in {".mp4",".mov",".m4v",".mkv",".avi",".webm"}:
         raise ValueError("请选择 MP4、MOV、M4V、MKV、AVI 或 WebM")
     progress("准备模型，首次运行需要联网下载")
-    tracks,size,marks,uncertain = estimate(video,model,progress,fingers,combat,duo,prop,blade)
+    weapon = Weapon() if prop or blade else None
+    tracks,size,marks,uncertain = estimate(video,model,progress,fingers,combat,duo,prop,blade,weapon)
     prepared = []
     for i,raw in enumerate(tracks):
+        world,pixels,restored = recover(raw,uncertain) if duo else (raw[1],raw[2],[])
         try:
             if hfov is not None:
-                root,diagnostics = perspective(raw[1],raw[2],size,hfov)
-                pos,angles,report = solve(raw[0],raw[1]*[1,-1,-1],root,fps,smooth,False,
+                root,diagnostics = perspective(world,pixels,size,hfov)
+                pos,angles,report = solve(raw[0],world*[1,-1,-1],root,fps,smooth,False,
                                           combat=combat,foot_lock=foot_lock)
                 report["camera"] = diagnostics
                 report["camera_origin"] = root[np.isfinite(root).all(1)][0].tolist()
             else:
-                pos,angles,report = convert(*raw[:3],fps,smooth,not travel,combat=combat,foot_lock=foot_lock)
+                pos,angles,report = convert(raw[0],world,pixels,fps,smooth,not travel,combat=combat,foot_lock=foot_lock)
         except ValueError as error:
             raise ValueError(f"人物 {i+1} 跟踪失败，请裁剪到全员在场的片段。{error}") from error
+        report["recovered_frames"] = restored
+        report["lost_frames"] = sorted(set(report["lost_frames"]).union(restored))
         report["identity_uncertain"] = uncertain
         report["actor"] = i+1
         report["image_size"] = size
@@ -247,6 +254,10 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
             v[3]['prop'] = p
             v[3]['ownership'] = segments
     folder = Path(output).resolve()/datetime.now().strftime("take-%Y%m%d-%H%M%S-%f")
+    if weapon is not None:
+        folder.mkdir(parents=True)
+        (folder/"weapon.json").write_text(json.dumps(dict(image_size=size,frames=weapon.rows),
+                                            allow_nan=False),encoding="utf8")
     for i,values in enumerate(prepared):
         dest = folder if not i else folder/"actor-2"
         export_take(dest,*values,fps,fingers,blender,target,progress)
@@ -261,7 +272,7 @@ def export_take(folder,raw,pos,angles,report,fps,fingers,blender,target,progress
         if max(counts.values())>=2:
             rig,angles = EXTENDED,detailed
     report["bones"] = len(rig)
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True,exist_ok=True)
     bvh = folder/"motion.bvh"
     write_bvh(bvh,pos,angles,fps,rig)
     game = dict(fps=fps,frames=len(pos),duration_to_last_key_s=(len(pos)-1)/fps,
