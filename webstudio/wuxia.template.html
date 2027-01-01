@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>映动 · 武侠动作库</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;background:#11171c;color:#eff5f6;font:15px system-ui;max-width:1120px;padding:3vw}
+header,section,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{justify-content:space-between}
+h1{font-size:24px}button,select,a{color:#cde0e6;border-radius:6px;background:#202a31;border:1px solid #35444c;padding:9px 14px;cursor:pointer;text-decoration:none}
+.active,button:hover,a{background:#8ce0ca;color:#162427}canvas{width:100%;height:min(56vh,58vw);display:block;touch-action:none;cursor:grab;background:radial-gradient(#24343e,#121a22);border-radius:10px;margin:16px 0}
+input{flex:auto;accent-color:#8ce0ca;min-width:90px}p,output{color:#a4b9c0}footer{margin-top:18px}#cues button{padding:6px 10px}
+</style>
+<header><h1>映动　/　武侠动作库</h1><a id="get" href="Wuxia.zip" download>下载 BVH 与游戏轨道 ↓</a></header>
+<nav id="names"></nav>
+<canvas id="stage"></canvas>
+<section><button id="play">暂停</button><select id="speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option selected value="1">1×</option></select><input type="range" min="0" id="bar" aria-label="帧"><output id="stamp"></output></section>
+<footer><nav id="cues"></nav><p>拖动画面旋转视角，点动作节点逐帧检查。青色为 A，橙色为 B。动作由程序编排，按 30 fps 同步播放。</p></footer>
+<script>
+const clips=/*CLIPS*/,edges=/*EDGES*/;
+const $=id=>document.getElementById(id),cv=$('stage'),ctx=cv.getContext('2d');
+if(location.protocol==='file:')$('get').hidden=true;
+let clip,t=0,yaw=1.14,run=true,previous=performance.now();
+function pause(){run=false;$('play').textContent='播放'}
+function choose(i){
+ clip=clips[i];t=0;$('bar').max=clip.frames-1;
+ [...$('names').children].forEach((b,k)=>b.classList.toggle('active',i===k));
+ $('cues').replaceChildren();
+ for(const [frame,label] of clip.events){
+  const b=document.createElement('button');b.textContent=frame+' · '+label;
+  b.onclick=()=>{pause();t=frame};$('cues').append(b)
+ }
+}
+clips.forEach((c,i)=>{const b=document.createElement('button');b.textContent=c.title;b.onclick=()=>choose(i);$('names').append(b)});
+choose(0);
+$('bar').oninput=e=>{pause();t=+e.target.value};
+$('play').onclick=()=>{if(run)pause();else{run=true;$('play').textContent='暂停'}};
+cv.onpointerdown=e=>cv.setPointerCapture(e.pointerId);
+cv.onpointermove=e=>{if(cv.hasPointerCapture(e.pointerId))yaw+=e.movementX*.012};
+function draw(now){
+ if(run)t=(t+Math.min(100,now-previous)*.03*Number($('speed').value))%clip.frames;
+ previous=now;
+ const f=Math.floor(t);$('bar').value=f;$('stamp').textContent=f+' / '+(clip.frames-1)+' 帧';
+ const w=cv.width=cv.clientWidth*2,h=cv.height=cv.clientHeight*2,k=Math.min(w/4.6,h/2.95);
+ const project=([x,y,z])=>[w/2+k*(x*Math.cos(yaw)+z*Math.sin(yaw)),h*.81-k*(y+.155*(x*Math.sin(yaw)-z*Math.cos(yaw)))];
+ function line(a,b,color,width){
+  ctx.beginPath();ctx.moveTo(...project(a));ctx.lineTo(...project(b));ctx.lineCap='round';ctx.lineWidth=k*width;ctx.strokeStyle=color;ctx.stroke()
+ }
+ for(let x=-6;x<=6;x+=.5){
+  line([x,0,-6],[x,0,6],'#34454f',.004);line([-6,0,x],[6,0,x],'#34454f',.004)
+ }
+ clip.actors.forEach(({joints,weapon},i)=>{
+  const p=joints[f],c=i?'#f5ae79':'#75daca';
+  for(const [a,b] of edges)line(p[a],p[b],c,b<=3?.11:.053);
+  for(const [j,v] of p.entries())line(v,v,j===4?c:'#e2f2f6',j===4?.21:.061);
+  if(weapon){
+    const base=weapon[f][0];
+    const dist=v=>Math.hypot(...v.map((x,j)=>x-base[j]));
+    const hands=/*HANDS*/.map(j=>p[j]);
+    const wrist=hands.sort((a,b)=>dist(a)-dist(b))[0];
+    line(wrist,base,'#c09b65',.031);
+    line(...weapon[f],'#fff6cf',.023)
+  }
+ });
+ requestAnimationFrame(draw)
+}
+requestAnimationFrame(draw)
+</script></html>

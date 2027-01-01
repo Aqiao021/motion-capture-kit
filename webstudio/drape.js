@@ -25,7 +25,7 @@ function outside(point,a,b,r,backup){
   point.copy(near).addScaledVector(delta.normalize(),r);
 }
 
-export function refine(near,side,state){
+export function refine(near,side,state,target=null){
   const upper=near[side+'Arm'],lower=near[side+'ForeArm'],hand=near[side+'Hand'];
   const origin=pos(upper),joint=pos(lower),wrist=pos(hand);
   const a=origin.distanceTo(joint),b=joint.distanceTo(wrist);
@@ -33,7 +33,7 @@ export function refine(near,side,state){
   const sideAxis=origin.clone().sub(pos(near[(side==='Left'?'Right':'Left')+'Arm'])).normalize();
   const head=pos(near.Head),hip=pos(near.Hips),neck=head.clone().lerp(hip,.22);
   const width=origin.distanceTo(pos(near[(side==='Left'?'Right':'Left')+'Arm']));
-  const goal=wrist.clone();
+  const goal=target?.clone()||wrist.clone();
   outside(goal,hip,neck,width*.45,sideAxis);
   outside(goal,neck,head,width*.47,sideAxis);
   const knee=pos(near[side+'Leg']);

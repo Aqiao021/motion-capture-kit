@@ -34,3 +34,5 @@ output{font:13px monospace;color:#d3dbe5}.settings{gap:12px;flex-wrap:wrap}.sett
 .extras input[type=number]{width:78px;background:#12171d;border:1px solid var(--stroke);border-radius:5px;padding:6px}.extras b{color:var(--mint)}#fitNote{color:#b3cbdd;white-space:normal}
 dialog{width:min(680px,94vw);background:#1a1f26;border:1px solid var(--stroke);border-radius:14px;padding:24px}dialog::backdrop{background:#0009}#fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}#fields select{display:block;width:100%;margin-top:5px}
 .fitcheck{font-size:13px;color:#bed2d5;padding:7px 14px}.fitcheck button{margin-left:auto;padding:5px 11px}
+
+.fitcheck,.actions{flex-wrap:wrap}

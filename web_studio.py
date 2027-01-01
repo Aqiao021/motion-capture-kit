@@ -26,7 +26,7 @@ DIGITS = [s+'Hand'+finger+str(j) for s in ('Left','Right')
           for finger in ('Thumb','Index','Middle','Ring','Pinky') for j in range(1,4)]
 
 
-def motion(path, smooth=1, travel=False, fingers=False):
+def motion(path, smooth=1, travel=False, fingers=False, combat=False):
     import numpy as np
     from scipy.spatial.transform import Rotation
     import capture
@@ -37,11 +37,11 @@ def motion(path, smooth=1, travel=False, fingers=False):
         progress = msg
     tracks,size,_,_ = capture.estimate(path,capture.HERE/'pose_landmarker_full.task',update,fingers=fingers,max_seconds=60)
     times,world,xy,hands = tracks[0]
-    pos,angles,report = capture.convert(times,world,xy,30,smooth,not travel,foot_lock=True)
+    pos,angles,report = capture.convert(times,world,xy,30,smooth,not travel,foot_lock=True,combat=combat)
     rig = RIG
     if fingers:
         from fingers import attach, EXTENDED
-        detail,counts = attach(times,hands,angles,30)
+        detail,counts = attach(times,hands,angles,30,combat=combat)
         report['hand_frames'] = counts
         if max(counts.values())>=2:
             rig,angles = EXTENDED,detail
@@ -57,6 +57,12 @@ def motion(path, smooth=1, travel=False, fingers=False):
     joints = forward(pos,locals_)
     floor = np.minimum(joints["LeftToeBase"][:,1],joints["RightToeBase"][:,1])
     points = xy/np.array(size)
+    # Do not steer the solved skeleton back towards discarded detections.
+    for joint, frames in report.get('rejected_spikes',{}).items():
+        points[np.asarray(frames)-1,int(joint)] = np.nan
+    for key, frames in report.get('corrected_crossings',{}).items():
+        start = 15 if key=='腕' else 27
+        points[np.asarray(frames)-1,start:start+(8 if start==15 else 6)] = np.nan
     return dict(floor=floor.round(5).tolist(),report=report,root=pos.round(6).tolist(),times=times.tolist(),bvh=bvh,
                 points=np.where(np.isfinite(points),points,-1).round(5).tolist(),
                 turns={k:r.as_quat().round(7).tolist() for k,r in rotations.items()})
@@ -100,14 +106,14 @@ class Handler(BaseHTTPRequestHandler):
         if url=='/config':
             return self.send(encode(dict(preview=self.server.preview,hero=(CACHE/'hero.glb').exists(),demo=(CACHE/'sample.json').exists())))
         name = 'index.html' if url=='/' else url[1:]
-        if name not in ('index.html','app.js','projection.js','fit.js','drape.js','style.css','assets/sample.json','assets/sample.mp4','assets/hero.glb') and not (
+        if name not in ('index.html','app.js','projection.js','fit.js','drape.js','style.css','assets/Wuxia.html','assets/Wuxia.zip','assets/sample.json','assets/sample.mp4','assets/hero.glb') and not (
                 name.startswith('assets/three/') and name.endswith('.js') and all(
                     part.isidentifier() for part in name[:-3].replace('.','/').split('/'))):
             return self.send_error(404)
         path = WEB/name
         if not path.is_file() or not path.resolve().is_relative_to(WEB):
             return self.send_error(404)
-        mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css',
+        mime = {'.zip':'application/zip','.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css',
                 '.json':'application/json','.glb':'model/gltf-binary','.mp4':'video/mp4'}
         return self.send(path.read_bytes(),mime[path.suffix])
 
@@ -150,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
                         if header[4:8]!=b'ftyp' and not header.startswith(b'\x1aE\xdf\xa3'):
                             raise ValueError('请使用视频选段转换后再提取')
                         data=encode(motion(path,int(opts.get('smooth',['1'])[0]),opts.get('travel')==['1'],
-                                           opts.get('fingers')==['1']))
+                                           opts.get('fingers')==['1'],opts.get('combat')==['1']))
             finally:
                 progress = ''
                 lock.release()
@@ -186,6 +192,9 @@ if __name__=='__main__':
     if '--sample' in sys.argv:
         sample()
     else:
+        if not '--preview' in sys.argv:
+            from wuxia import build
+            build(CACHE)
         with ThreadingHTTPServer(('127.0.0.1',int(os.environ.get('STUDIO_PORT',0))),Handler) as server:
             server.preview = '--preview' in sys.argv
             server.address = '127.0.0.1:'+str(server.server_port)

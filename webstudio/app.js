@@ -30,7 +30,7 @@ function update(){
   $('bvh').disabled=busy||!take;
   $('glb').disabled=busy||!clip;
   $('demo').disabled=busy||!config.demo;
-  for(const id of ['fileVideo','fileRig','smooth','travel','plant','detail','flow','fingers']) $(id).disabled=busy;
+  for(const id of ['fileVideo','fileRig','smooth','travel','plant','detail','flow','fingers','combat','join','align']) $(id).disabled=busy;
   $('flow').disabled=busy||!rig?.cloth.length;
   $('pickRig').hidden=!!rig;$('pickVideo').hidden=!!video.src;
 }
@@ -223,7 +223,7 @@ function pinLeg({upper,lower,foot,a,b},goal){
   }
   foot.quaternion.copy(rotation(foot.parent).invert().multiply(rig.links.find(l=>l.b===foot).offset));
 }
-for(const id of ['detail','flow','collide','align'])$(id).onchange=()=>{video.pause();bake();update()};
+for(const id of ['detail','flow','collide','align','join'])$(id).onchange=()=>{video.pause();bake();update()};
 $('plant').onchange=()=>{if($('plant').checked)$('travel').checked=false;bake();update()};
 $('travel').onchange=()=>{if($('travel').checked){$('plant').checked=false;bake();update()}};
 // Bake in hierarchy order. Offsets account for A-pose arms and bone roll.
@@ -233,7 +233,7 @@ function bake(){
   const {links,root,base,scale,byName,sole}=rig;
   const detail=$('detail').checked;
   const flow=Number($('flow').value);
-  const comparison=projection(take,video.videoWidth/video.videoHeight,$('align').checked,$('plant').checked);
+  const comparison=projection(take,video.videoWidth/video.videoHeight,$('align').checked,$('plant').checked,$('join').checked);
   let contacts=0;
   const state={},clothState={},all=[...links,...rig.cloth];
   const times=take.root.map((_,i)=>i/take.report.fps);
@@ -314,7 +314,7 @@ function bake(){
     positions.push(...root.position.toArray());
   }
   const result=comparison.report();
-  $('metric').textContent=result?'画面方向误差 · 中位数 '+result.median.toFixed(1)+'°　P90 '+result.p90.toFixed(1)+'°　共 '+result.count+' 次对照':'无可用对照';
+  $('metric').textContent=result?'画面方向误差 · 中位数 '+result.median.toFixed(1)+'°　P90 '+result.p90.toFixed(1)+'°　共 '+result.count+' 次对照'+(result.joined?' · 靠拢修正 '+result.joined+' 帧':''):'无可用对照';
   $('worst').disabled=!result;
   $('worst').textContent=result?'定位偏差 · '+result.worst.joint+' '+result.worst.error.toFixed(1)+'°':'无对照';
   $('worst').onclick=()=>{video.pause();video.currentTime=result.worst.time};
@@ -429,6 +429,7 @@ function apply(data){
   take=data;bake();drawCurve();last=-1;
   const hand=data.report.hand_frames;
   $('info').textContent=data.report.input_frames+' 帧输入 · '+data.report.lost_frames.length+' 帧躯干缺失 · 30 fps 输出';
+  if(data.report.combat)$('info').textContent+=' · 快动作精捕';
   if(hand)$('info').textContent+=' · 手部有效帧 左 '+hand.Left+' / 右 '+hand.Right;
   status(rig?'动作已同步 · 拖动时间轴对照姿势':'动作已提取 · 导入 GLB 驱动角色');
 }
@@ -454,7 +455,7 @@ $('capture').onclick=()=>task(async()=>{
     if(active&&msg)status(msg);
   },600);
   try{
-    const result=await post('/capture?smooth='+$('smooth').value+'&travel='+Number($('travel').checked)+'&fingers='+Number($('fingers').checked),blob);
+    const result=await post('/capture?smooth='+$('smooth').value+'&travel='+Number($('travel').checked)+'&fingers='+Number($('fingers').checked)+'&combat='+Number($('combat').checked),blob);
     apply(result);video.currentTime=0;
   }finally{active=false;clearInterval(timer)}
 });
