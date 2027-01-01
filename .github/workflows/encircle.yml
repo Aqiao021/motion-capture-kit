@@ -22,16 +22,17 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends blender python3-scipy ffmpeg xvfb xauth libegl1 libegl-mesa0 libgl1-mesa-dri libxrender1 libxi6 libxkbcommon0 libsm6
-      - name: Bake three characters and measure foot contacts
-        run: /usr/bin/python3 checks/encircle.py output/layout
-      - name: Check every pair and render the rehearsal
+      - name: Build and validate the same game clips as Studio
         run: |
-          xvfb-run -a blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike --quick --no-preview output/layout
-          xvfb-run -a blender -b --disable-autoexec output/layout/Lab.blend --python-exit-code 1 --python checks/spacing.py -- output/spacing.json
-          /usr/bin/python3 checks/encircle.py output/trio output/spacing.json
-          xvfb-run -a blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike --quick --no-preview output/trio
-          xvfb-run -a blender -b --disable-autoexec output/trio/Lab.blend --python-exit-code 1 --python checks/encircle_render.py -- stock output/film
-          /usr/bin/python3 checks/encircle_export.py output/film output/trio/moves.json
+          xvfb-run -a /usr/bin/python3 -c "from trio import build; build('blender','generated')" || { cat generated/trio-*/build.log; exit 1; }
+          folder=$(find generated -maxdepth 1 -type d -name 'trio-*' -print -quit)
+          test -n "$folder"
+          mv "$folder" output
+          grep -E 'SPACING|PAIRS|anchor_error|ENSEMBLE|VERIFIED CLIPS' output/build.log
+      - name: Render the eight camera angles
+        run: |
+          mkdir -p output/film/frames
+          xvfb-run -a blender -b --disable-autoexec output/film/Trio.blend --python-exit-code 1 --python-expr "import bpy; s=bpy.context.scene; s.render.resolution_percentage=75; s.display.render_aa='FXAA'; s.display.shading.show_cavity=False" -o "$PWD/output/film/frames/####" -F JPEG -a
           /usr/bin/python3 checks/encircle_audio.py output/trio
           ffmpeg -loglevel error -framerate 30 -i output/film/frames/%04d.jpg -i output/trio/movement.wav -pix_fmt yuv420p -crf 17 -movflags +faststart output/film/Trio.mp4
       - uses: actions/upload-artifact@v4

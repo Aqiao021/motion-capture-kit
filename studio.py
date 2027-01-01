@@ -153,6 +153,7 @@ class Studio:
         actions = ttk.Frame(right)
         actions.pack(fill="x",pady=3,before=self.panes,side="bottom")
         ttk.Button(actions,text="打开动画 GLB",command=lambda:self.edit_mesh(True)).pack(side="left")
+        ttk.Button(actions,text="生成三人演练",command=self.rehearsal).pack(side="left",padx=3)
         self.edit3d = ttk.Button(actions,text="三维修正与对比",command=self.edit_mesh,state="disabled")
         self.edit3d.pack(side="left",fill="x",expand=True,padx=5)
         self.show3d = ttk.Button(actions,text="在 Blender 中播放三维角色",state="disabled",command=self.view_mesh)
@@ -180,6 +181,26 @@ class Studio:
         self.yaw = a+(event.x-x)*.012
         self.pitch = np.clip(b+(event.y-y)*.012,-1.5,1.5)
         self.draw()
+
+    def rehearsal(self):
+        if self.busy:
+            return messagebox.showinfo("三人演练","请等待当前任务结束。")
+        blender,output = self.blender.get(),self.output.get().strip()
+        if not Path(blender).is_file() or not output:
+            return messagebox.showwarning("三人演练","请先选择 Blender 和输出位置。")
+        if self.playing:
+            self.toggle()
+        self.busy = True
+        self.run.configure(state="disabled")
+        self.match.configure(state="disabled")
+        def worker():
+            try:
+                from trio import build
+                result = build(blender,output,lambda s:self.events.put(("status",s)))
+                self.events.put(("rehearsal",result))
+            except Exception as exc:
+                self.events.put(("rehearsal_error",str(exc)))
+        threading.Thread(target=worker,daemon=True).start()
 
     def edit_mesh(self,browse=False):
         if self.playing:
@@ -341,6 +362,18 @@ class Studio:
             self.busy = False
             self.run.configure(state="normal")
             self.match.configure(state="normal")
+            if kind=="rehearsal_error":
+                self.status.set(value)
+                messagebox.showerror("三人演练",value)
+                continue
+            if kind=="rehearsal":
+                self.status.set(f"三人演练和 12 段动画已生成 · {value}")
+                try:
+                    from viewport import MeshWindow
+                    MeshWindow(self.root,value/"film"/"Trio.glb",30)
+                except Exception as exc:
+                    messagebox.showerror("预览失败",str(exc))
+                continue
             if kind=="rig":
                 self.edit(*value)
                 continue

@@ -75,7 +75,8 @@ if '--sample' not in sys.argv:
     bpy.ops.wm.save_as_mainfile(filepath=str(out/'Trio.blend'))
     cinema_check.check(steps=2,report=out/'collisions.json',cast=cast)
 sample = [1,18,31,37,47,58,68,74,81,96,102,106,111,116,121,132,146,156,171,185,204]
-for f in (sample if '--sample' in sys.argv else range(1,s.frame_end+1)):
+frames = sample if '--sample' in sys.argv else range(1,s.frame_end+1)
+for f in ([] if '--export-only' in sys.argv else frames):
     s.frame_set(f)
     s.camera = cams[f-1]
     s.render.filepath = str(out/'frames'/('%04d.jpg'%f))

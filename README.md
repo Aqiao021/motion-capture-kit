@@ -2,6 +2,24 @@
 
 用手机拍一个全身动作，在 Windows 上生成可编辑的骨骼动画。适合先试做挥手、下蹲、起跳和原地跑步，再把动作重定向到角色。支持 Windows 桌面界面和命令行，可直接在 Blender 中继续编辑。
 
+## 一对二演练与游戏动画
+
+启动 Windows 工作台，选择 Blender 和输出位置，点击「生成三人演练」。无需输入视频，完成后会打开整段 GLB。三套骨架是程序编排的测试人偶，实际视频提取仍支持一至两人。项目使用 30 fps、Y 轴向上、米制坐标。红方绕过蓝方，与绿方交锋后腾空转身回踢，落地换脚再反击。云端样片在 [Three fighter rehearsal](https://github.com/Aqiao021/motion-capture-kit/actions/workflows/encircle.yml) 最近成功运行的 ThreeFighters 压缩包内，需登录 GitHub。可从 Run workflow 重新生成。
+
+| 文件 | 用途 |
+| --- | --- |
+| film/Trio.mp4 | 云端输出的多机位演示，含脚步、衣袖破风和落地声 |
+| film/Trio.glb | 205 帧同步动画，三名角色共用时间轴 |
+| film/clips | 单独的 12 个 GLB，保留场地坐标，从第 1 帧开始播放 |
+| trio/A.bvh、B.bvh、C.bvh | 分角色骨骼动作，可用于重定向 |
+| trio/moves.json | 片段区间、出招节拍、行程和脚踝定位误差 |
+| trio/root_motion.json | 三人逐帧髋部位置、朝向和左右脚支撑标记 |
+| spacing.json、film/collisions.json | 交锋前的间距调整和最终角色间网格交叠检查 |
+
+在「打开动画 GLB」前将帧率设为 30。建议先看 03_flank，再连看 05_load、06_turn_kick 和 07_land。片段起止帧从 1 开始且包含两端。转场时保持三名角色共用同一世界变换。游戏中若直接播放带位移的 GLB，不要再次叠加 root_motion.json。出招节拍并非命中判定，实际命中要结合引擎的碰撞体。
+
+生成过程先在基础姿态上测量交锋轮廓间距，回到脚步求解前调整接近路径。然后逐对检查三名角色每个整帧和半帧的网格相交。该检查不涵盖身体自碰撞、角色换装或引擎重定向后的穿模。支撑脚误差按脚踝相对预定落点计算，不代表任意鞋底都完全贴地。
+
 ## 三维修正与走位样片
 
 Windows 工作台点「打开动画 GLB」，或提取后点「三维修正与对比」。双人分别提取时可用「打开动画 GLB」读取 actor-2/character.glb。使用工程旁的 game.json 帧率，独立文件需先在主界面选好原始帧率。编辑器针对工作台生成的单动画、逐帧烘焙、未压缩 GLB。需要 Windows OpenGL，使用网格及基础色预览，贴图、材质效果与表情请在 Blender 中验收。
