@@ -258,3 +258,28 @@ python checks/strike_foley.py output/evade
 使用新输出目录。Blender 将相邻四元数统一到同一半球，按 120 fps 插值，补偿帧间鞋底下沉并检查全部 565 个时点。Lab.glb 和 Lab.blend 使用相同时间轴，导入时保留根位移。verified.json 中带 _blend 的项目比较所有采样的关节位置，其他项目比较原始 BVH 时间点。evasion.json 的距离为棍轴到头部或胸部参考点的距离，基准仅冻结下潜高度或侧移横坐标。数值不能当作角色网格间隙或连续碰撞保证。
 
 wide 以 60 fps 播放，接 close 以 30 fps 播放即为半速回看，两段配合 Strike.wav。view 保留 30 fps 侧面检查视角。
+
+## 多机位拆招与双剑试演
+
+在上面的双棍闪避样例完成后，用 Blender 5.3 和 PATH 中的 FFmpeg 生成七机位回放。使用新的输出目录。
+
+```powershell
+python -m unittest test_director
+blender -b --factory-startup --disable-autoexec output/evade/Lab.blend --python-exit-code 1 --python checks/director.py -- output/cinema
+python checks/package_angles.py output/evade output/cinema
+```
+
+Angles.html 内嵌双棍视频，可离线通过 1–8 切换导演剪辑、固定全景、低位横移、俯视、肩后、环绕、反打和交锋特写。左右方向键逐帧检查，空格播放或暂停。需支持 H.264 和 AAC 的浏览器。Director.blend 的时间轴标记绑定到相机，反打只供手动查看。cuts.json 的镜头起点从零开始，按每秒 30 格记。打击震动只加在交锋特写机位。
+
+双剑段用相同的七台相机。以下命令仅渲染导演剪辑选中的帧。移除两个 --edit-only 可以生成全部机位 MP4。
+
+```powershell
+python checks/blade.py output/sword
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike output/sword
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/verify_relay.py -- output/sword
+python checks/strike_foley.py output/sword
+blender -b --factory-startup --disable-autoexec output/sword/Lab.blend --python-exit-code 1 --python checks/director.py -- --edit-only output/blades
+python checks/package_angles.py output/sword output/blades --edit-only
+```
+
+双剑使用程序编排的 30 fps 训练骨架，每个源帧重复两次输出 60 fps 视频。转髋踢击发生在第 41 帧，surfaces.json 的 kick 是鞋面顶点到对手网格的采样距离，单位为米。交锋特效基于预设事件和武器轴线。碰撞检测仅覆盖采样时点与指定部位，未做连续碰撞或真人视频剑术识别。

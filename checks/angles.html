@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拆招 · 七机位回放</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#12161c;color:#f2eee5;font:15px/1.45 system-ui,"Microsoft YaHei",sans-serif}main{width:min(1080px,96vw,calc(158vh - 270px));min-width:min(96vw,600px);margin:2vh auto}header,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{margin-bottom:12px}h1{font:600 24px serif;letter-spacing:.12em;margin:0}small{color:#a9b3bb;font-size:12px}.push{margin-left:auto}video{display:block;width:100%;aspect-ratio:16/9;background:#090d12;cursor:pointer}button,select{font:inherit;border:1px solid #424b55;color:inherit;background:transparent;border-radius:5px;min-height:39px;padding:6px 13px;cursor:pointer}button:hover{background:#303946}button[aria-pressed=true],#play{color:#12161c;background:#f3bb7e;border-color:#f3bb7e;font-weight:600}select{background:#1b2028}input{accent-color:#f2ad6f;cursor:pointer;margin:9px 0;width:100%}nav{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin:16px 0 10px}nav button{padding:8px 0}time{font:13px monospace;color:#ebcba6}footer{color:#9baab8;font-size:13px}#marks{display:flex;gap:15px;flex-wrap:wrap;margin-top:10px}#marks button{border:0;color:#efc699;min-height:30px;padding:0;font-size:13px}button:focus-visible{outline:2px solid white} @media(max-width:790px){nav{grid-template-columns:repeat(4,1fr)}body{font-size:13px}.line{gap:5px}button,select{padding:6px 9px}footer{display:none}}
+</style>
+<main>
+<header><h1>拆招</h1><small>双棍对练　/　七机位</small><time class="push" id="label">导演剪辑</time></header>
+<video playsinline preload="auto" id="view" aria-label="双人对打"></video>
+<input id="seek" type="range" min="0" max="283" value="0" aria-label="逐帧定位">
+<div class="line">
+<button id="play">播放</button><button id="prev" aria-label="上一帧">−1 帧</button><button id="next" aria-label="下一帧">+1 帧</button>
+<time id="clock">001 / 284</time>
+<select class="push" id="speed" aria-label="速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option></select>
+<button id="sound">静音</button><button id="repeat" aria-pressed="true">循环</button><button id="big">全屏</button></div>
+<nav id="angles" aria-label="切换机位"></nav>
+<div id="marks"></div>
+<footer>按 1–8 切换机位，空格播放或暂停，左右方向键逐帧检查。切换机位会保留当前进度。</footer>
+</main>
+<script>
+const clips=/*CLIPS*/, $=id=>document.getElementById(id),v=$('view'),names=['导演剪辑','固定全景','低位横移','俯视','红方肩后','环绕','反打','交锋特写'];
+let position=0,playing=false,loading=false,choice=-1;
+function status(){
+ $('seek').value=position;
+ $('clock').textContent=String(position+1).padStart(3,'0')+' / 284';
+ $('play').textContent=playing?'暂停':'播放';
+}
+function sync(){
+ status();
+ if(loading)return;
+ if(playing)v.play().catch(e=>{if(e.name!=='AbortError'){playing=false;status()}});
+ else v.pause();
+}
+function at(n){
+ playing=false;position=Math.min(283,Math.max(0,n));sync();
+ if(!loading)v.currentTime=(position+.15)/60;
+}
+const urls=[];
+function clip(i){
+ if(!urls[i]){
+  let bytes;
+  if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(clips[i]);
+  else{
+   const raw=atob(clips[i]);bytes=new Uint8Array(raw.length);
+   for(let n=0;n<raw.length;n++)bytes[n]=raw.charCodeAt(n)
+  }
+  urls[i]=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));
+  clips[i]='';
+ }
+ return urls[i];
+}
+function change(i){
+ if(i===choice)return;
+ if(playing&&!loading)position=Math.min(283,Math.floor(v.currentTime*60));
+ choice=i;loading=true;v.pause();
+ [...$('angles').children].forEach((el,k)=>el.setAttribute('aria-pressed',k===i));
+ $('label').textContent=names[i];
+ v.onloadedmetadata=()=>{
+   if(v.currentSrc!==urls[i])return;
+   v.currentTime=(position+.15)/60;
+   v.playbackRate=Number($('speed').value);
+   loading=false;sync();
+ };
+ v.src=clip(i);v.load();
+}
+function add(id,name,fn){
+ const b=document.createElement('button');b.textContent=name;b.onclick=fn;$(id).append(b)
+}
+names.forEach((n,i)=>add('angles',n,()=>change(i)));
+[[24,'虚招'],[54,'俯身避扫'],[92,'反撩'],[118,'接棍'],[158,'侧步避刺'],[218,'重劈'],[248,'退步卸力']].forEach(([n,k])=>add('marks',k,()=>at(n)));
+v.loop=true;
+v.onended=()=>{playing=false;position=283;status()};
+v.onerror=()=>{$('label').textContent='解码失败，请用 Chrome 或 Edge 打开'};
+v.onclick=$('play').onclick=()=>{playing=!playing;sync()};
+$('seek').oninput=e=>at(Number(e.target.value));
+$('prev').onclick=()=>at(position-1);$('next').onclick=()=>at(position+1);
+$('sound').onclick=()=>{v.muted=!v.muted;$('sound').textContent=v.muted?'开声音':'静音'};
+$('speed').onchange=e=>v.playbackRate=Number(e.target.value);
+$('repeat').onclick=()=>{v.loop=!v.loop;$('repeat').setAttribute('aria-pressed',v.loop)};
+$('big').onclick=()=>document.fullscreenElement?document.exitFullscreen():v.requestFullscreen();
+document.addEventListener('keydown',e=>{
+ if(e.target.tagName==='SELECT')return;
+ if(e.code==='Space')$('play').click();
+ else if(/^[1-8]$/.test(e.key))change(Number(e.key)-1);
+ else if(e.key==='ArrowRight')at(position+1);
+ else if(e.key==='ArrowLeft')at(position-1);
+ else return;
+ e.preventDefault()
+});
+function tick(){if(playing&&!loading){position=Math.min(283,Math.floor(v.currentTime*60));status()}requestAnimationFrame(tick)}
+change(0);tick();
+</script></html>

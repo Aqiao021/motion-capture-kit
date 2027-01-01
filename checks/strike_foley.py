@@ -40,6 +40,11 @@ for start,scale in [(0,1),(142,2)]:
         add(f,hit)
         add(f+1.44/scale,.119*hit)
         add(f+2.5/scale,.056*hit)
+    if (folder/'kick.json').exists():
+        f = json.loads((folder/'kick.json').read_text())['frame']-1
+        weight = np.exp(-t*18)
+        add(f-5,np.exp(-((t-.12*scale)/(.055*scale))**2)*.085*noise(90,690))
+        add(f,weight*(.28*noise(70,180)+.11*noise(300,870))+.215*np.exp(-t*82)*noise(1240,3800))
     if evade:
         for miss in json.loads((folder/'evasion.json').read_text()):
             envelope = np.exp(-((t-.13*scale)/(.067*scale))**2)
