@@ -68,8 +68,9 @@ if '--sample' not in sys.argv:
     for obj in s.objects:
         if obj in objects or obj.parent in objects:
             obj.select_set(True)
+    modes = bpy.ops.export_scene.gltf.get_rna_type().properties["export_animation_mode"].enum_items
     bpy.ops.export_scene.gltf(filepath=str(out/'Trio.glb'),export_format='GLB',
-        use_selection=True,export_animations=True,export_animation_mode='ACTIVE_ACTIONS',
+        use_selection=True,export_animations=True,export_animation_mode='ACTIVE_ACTIONS' if 'ACTIVE_ACTIONS' in modes.keys() else 'ACTIONS',
         export_frame_range=True,export_force_sampling=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(out/'Trio.blend'))
     cinema_check.check(steps=2,report=out/'collisions.json',cast=cast)

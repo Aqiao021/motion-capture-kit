@@ -86,7 +86,7 @@ def footpath(actor,j,root,yaw):
     heading = T*0.+angle
     swings = list(range(3+6*j,198,12))
     if actor==0:
-        swings = [a for a in swings if a<90 or a>=121]
+        swings = [a for a in swings if a<90]+list(range(119+6*(1-j),198,12))
         swings.append(96)
     for a in sorted(swings):
         air = actor==0 and a==96
@@ -184,6 +184,8 @@ def build(folder):
             planted = ankle[:,1]<.06501
             error = np.linalg.norm(pts[side+'Foot'][planted]-ankle[planted],axis=1)
             support.append(float(error.max()*1000))
+        if max(support)>.1:
+            raise ValueError(f"{name} support foot unreachable (mm): {support}")
         report[name] = dict(max_anchor_error_mm=support,travel_m=float(np.linalg.norm(
             np.diff(root[:,[0,2]],axis=0),axis=1).sum()))
         with warnings.catch_warnings():

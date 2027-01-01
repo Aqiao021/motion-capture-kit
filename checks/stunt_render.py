@@ -406,8 +406,9 @@ if '--sample' in sys.argv:
         bpy.ops.render.render(write_still=True)
 else:
     bpy.ops.wm.save_as_mainfile(filepath=str(folder/'Lab.blend'))
+    modes = bpy.ops.export_scene.gltf.get_rna_type().properties["export_animation_mode"].enum_items
     bpy.ops.export_scene.gltf(filepath=str(folder/'Lab.glb'),export_format='GLB',
-        export_animations=True,export_animation_mode='ACTIVE_ACTIONS',export_frame_range=True,
+        export_animations=True,export_animation_mode='ACTIVE_ACTIONS' if 'ACTIVE_ACTIONS' in modes.keys() else 'ACTIONS',export_frame_range=True,
         export_force_sampling=True)
     if evade:
         for f in range(1,s.frame_end+1,4):

@@ -21,18 +21,9 @@ jobs:
       - name: Prepare software rendering
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-scipy ffmpeg xvfb xauth libegl1 libegl-mesa0 libgl1-mesa-dri libxrender1 libxi6 libxkbcommon0 libsm6
+          sudo apt-get install -y --no-install-recommends blender python3-scipy ffmpeg xvfb xauth libegl1 libegl-mesa0 libgl1-mesa-dri libxrender1 libxi6 libxkbcommon0 libsm6
       - name: Bake three characters and measure foot contacts
         run: /usr/bin/python3 checks/encircle.py output/trio
-      - name: Install Blender 4.5 LTS
-        run: |
-          cd "$RUNNER_TEMP"
-          base=https://download.blender.org/release/Blender4.5
-          file=blender-4.5.3-linux-x64.tar.xz
-          curl -fsSL --retry 3 "$base/$file" -o "$file"
-          curl -fsSL --retry 3 "$base/blender-4.5.3.sha256" | grep -F "$file" | sha256sum --check -
-          tar -xf "$file"
-          echo "$RUNNER_TEMP/blender-4.5.3-linux-x64" >> "$GITHUB_PATH"
       - name: Check every pair and render the rehearsal
         run: |
           xvfb-run -a blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike --quick --no-preview output/trio
