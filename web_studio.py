@@ -62,14 +62,14 @@ def motion(path, smooth=1, travel=False, fingers=False):
                 turns={k:r.as_quat().round(7).tolist() for k,r in rotations.items()})
 
 
-def mapping(names):
+def mapping(names, partial=False):
     if not isinstance(names,list) or len(names)>2048 or any(not isinstance(n,str) for n in names):
         raise ValueError('无效骨架')
     bones = match(BODY+DIGITS,names)
     missing = REQUIRED-set(bones)
-    if missing:
+    if missing and not partial:
         raise ValueError('未匹配骨骼 · '+', '.join(sorted(missing)))
-    return bones
+    return dict(bones=bones,required=sorted(REQUIRED),body=BODY) if partial else bones
 
 
 def encode(data):
@@ -100,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
         if url=='/config':
             return self.send(encode(dict(preview=self.server.preview,hero=(CACHE/'hero.glb').exists(),demo=(CACHE/'sample.json').exists())))
         name = 'index.html' if url=='/' else url[1:]
-        if name not in ('index.html','app.js','drape.js','style.css','assets/sample.json','assets/sample.mp4','assets/hero.glb') and not (
+        if name not in ('index.html','app.js','fit.js','drape.js','style.css','assets/sample.json','assets/sample.mp4','assets/hero.glb') and not (
                 name.startswith('assets/three/') and name.endswith('.js') and all(
                     part.isidentifier() for part in name[:-3].replace('.','/').split('/'))):
             return self.send_error(404)
@@ -120,9 +120,9 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get('Content-Length','0'))
             url = urlsplit(self.path)
             if url.path=='/map' and 0<size<128000:
-                return self.send(encode(mapping(json.loads(self.rfile.read(size)))))
-            if url.path!='/capture' or not 0<size<=LIMIT:
-                raise ValueError('请选择 128 MB 以内的视频')
+                return self.send(encode(mapping(json.loads(self.rfile.read(size)),url.query=='partial')))
+            if url.path not in ('/capture','/prepare') or not 0<size<=(4*LIMIT if url.path=='/prepare' else LIMIT):
+                raise ValueError('源视频最大 512 MB，转换后单段最大 128 MB')
             if self.server.preview:
                 raise ValueError('请使用 WebStudio.cmd 启动完整动捕')
             if not lock.acquire(False):
@@ -138,16 +138,23 @@ class Handler(BaseHTTPRequestHandler):
                                 raise ValueError('视频传输中断')
                             out.write(block)
                             size -= len(block)
-                    header = path_header(path)
-                    if header[4:8]!=b'ftyp' and not header.startswith(b'\x1aE\xdf\xa3'):
-                        raise ValueError('请选择 MP4、MOV 或 WebM')
                     opts = parse_qs(url.query)
-                    data = encode(motion(path,int(opts.get('smooth',['1'])[0]),opts.get('travel')==['1'],
-                                         opts.get('fingers')==['1']))
+                    if url.path=='/prepare':
+                        from video_clip import prepare
+                        def update(msg):
+                            global progress
+                            progress=msg
+                        data=prepare(path,float(opts['start'][0]),float(opts['seconds'][0]),update)
+                    else:
+                        header = path_header(path)
+                        if header[4:8]!=b'ftyp' and not header.startswith(b'\x1aE\xdf\xa3'):
+                            raise ValueError('请使用视频选段转换后再提取')
+                        data=encode(motion(path,int(opts.get('smooth',['1'])[0]),opts.get('travel')==['1'],
+                                           opts.get('fingers')==['1']))
             finally:
                 progress = ''
                 lock.release()
-            self.send(data)
+            self.send(data,"video/mp4" if url.path=="/prepare" else "application/json")
         except (BrokenPipeError,ConnectionResetError):
             pass
         except Exception as exc:

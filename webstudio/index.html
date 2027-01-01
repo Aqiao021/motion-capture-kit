@@ -10,10 +10,10 @@
 <div class="pair">
 <section class="panel" id="src"><div class="bar"><b><i>01</i> 原始视频</b><label><input id="overlay" type="checkbox" checked> 关键点</label></div>
 <div class="stage"><video id="video" playsinline muted preload="auto" loop></video><canvas id="marks"></canvas><button id="pickVideo">＋ 选择全身视频</button></div>
-<div class="bar foot"><span id="vname">MP4 / WebM · 最长 60 秒</span><label class="file">导入视频<input id="fileVideo" hidden type="file" accept="video/mp4,video/webm,video/quicktime"></label></div></section>
+<div class="bar foot"><span id="vname">本地视频 · 每段最长 60 秒</span><label class="file">导入视频<input id="fileVideo" hidden type="file" accept="video/*,.mkv,.avi,.flv,.wmv,.ts,.gif,.m4v"></label></div></section>
 <section class="panel" id="dst"><div class="bar"><b><i>02</i> 三维角色</b><div><button id="front">正面</button><button id="side">侧面</button><button id="home">复位</button></div></div>
-<div class="stage" id="view"><button id="pickRig">＋ 选择绑定骨骼的 GLB</button><span id="bones"></span></div>
-<div class="bar foot"><span id="rname">已蒙皮的 GLB 人形模型</span><label class="file">导入模型<input id="fileRig" hidden type="file" accept=".glb"></label></div></section>
+<div class="stage" id="view"><button id="pickRig">＋ 选择人形模型</button><span id="bones"></span></div>
+<div class="bar foot"><span id="rname">GLB / glTF / VRM / FBX / OBJ</span><label class="file">导入模型<input id="fileRig" hidden type="file" accept=".glb,.gltf,.vrm,.fbx,.obj"></label></div></section>
 </div>
 <section id="transport"><div class="timeline"><canvas id="wave"></canvas><input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="播放时间"></div>
 <div class="controls"><button id="prev" title="上一帧">|◀</button><button id="play">▶</button><button id="next" title="下一帧">▶|</button><output id="clock">00:00.00</output>
@@ -21,5 +21,8 @@
 <span id="frame">髋部高度曲线</span></div></section>
 <section class="settings"><label>平滑 <select id="smooth"><option value="0">关闭</option><option selected value="1">轻度</option><option value="2">中度</option><option value="3">强力</option></select></label>
 <label><input type="checkbox" id="travel"> 保留横向位移</label><label><input type="checkbox" id="plant"> 双脚固定</label><label><input id="detail" type="checkbox" checked> 手臂修正</label><label title="重新提取时启用，需有指骨才能驱动手指"><input type="checkbox" id="fingers"> 手部精捕</label><label>衣发 <select id="flow"><option value="0">关闭</option><option value=".5">轻柔</option><option value="1" selected>自然</option><option value="1.5">强回摆</option></select></label><span id="info">单人全身 · 自动骨骼匹配</span><button id="capture" class="primary" disabled>提取动作并驱动角色</button></section>
+<section class="settings extras"><b>视频选段</b><label>起点（秒） <input id="start" type="number" min="0" max="86400" value="0"></label><label>时长（秒） <input id="seconds" type="number" min="0.1" max="60" value="60"></label><button id="convert">重新截取</button><label><input type="checkbox" id="collide" checked> 衣片自碰撞</label><label><input type="checkbox" id="addDigits" checked> 导入时补指骨</label></section>
+<p class="note"><span id="fitNote"></span>　<span id="collisions"></span></p>
+<dialog id="mapping"><form id="mapForm"><h1>匹配角色骨骼</h1><p id="mapMsg"></p><div id="fields"></div><button id="cancelMap" type="button">取消</button> <button class="primary">应用匹配</button></form></dialog>
 <p class="note">拖放视频或模型到对应窗口。拖动右侧旋转视角，滚轮缩放，空格播放或暂停。示例来自 <a href="https://github.com/tensorflow/tfjs-models/tree/c731b9ebbd6f4c9e8bf99b0df76bbdbf9c25b07f/pose-detection/test_data" target="_blank" rel="noreferrer">TensorFlow.js</a>。</p>
 </main><script type="module" src="app.js"></script></body></html>

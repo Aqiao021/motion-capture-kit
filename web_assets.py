@@ -9,7 +9,8 @@ import urllib.request
 DEST = Path(__file__).resolve().parent/'webstudio'/'assets'/'three'
 FILES = ['LICENSE','build/three.module.min.js','build/three.core.min.js']+[
     'examples/jsm/'+s+'.js' for s in ('controls/OrbitControls','loaders/GLTFLoader',
-                                     'exporters/GLTFExporter','utils/BufferGeometryUtils')]
+                                     'loaders/FBXLoader','loaders/OBJLoader','libs/fflate.module',
+                                     'curves/NURBSCurve','curves/NURBSUtils','exporters/GLTFExporter','utils/BufferGeometryUtils')]
 HASH = 'o+qycAMZrh+TsE01GqWUxUIKR1AL0S8pq7zDkYOQw8GqfX8b8VoCKYUoHbhiX5j+7hr8XsuHDVU6+gkQJQKg9w=='
 
 

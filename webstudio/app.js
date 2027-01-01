@@ -1,6 +1,6 @@
 import {dress,refine,simulate} from './drape.js';
 import * as T from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {parseModel,autoRig,addFingers} from './fit.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 
@@ -22,7 +22,10 @@ function status(text,error=false){
   $('status').textContent=text;$('status').classList.toggle('error',error);
 }
 function update(){
-  $('capture').disabled=busy||!video.src||config.preview;
+  $('capture').disabled=busy||!video.src||!!video.error||config.preview;
+  $('convert').disabled=busy||!inputMovie||config.preview;
+  $('addDigits').disabled=busy;
+  $('collide').disabled=busy||!rig?.cloth.length;
   $('bvh').disabled=busy||!take;
   $('glb').disabled=busy||!clip;
   $('demo').disabled=busy||!config.demo;
@@ -74,6 +77,46 @@ function dispose(model){
     }
   });
 }
+async function matchBones(bones,hints={}){
+  const {bones:names,required,body}=await post('/map?partial',JSON.stringify([...bones.keys()]));
+  const allowed=new Set(body);
+  for(const [key,value] of Object.entries(hints)){
+    if(allowed.has(key)&&bones.has(value))names[key]=value;
+  }
+  if(required.every(k=>names[k])&&new Set(Object.values(names)).size===Object.keys(names).length)return names;
+  if(bones.size<required.length)throw Error('骨骼不足，请导入包含脊柱、头部及四肢的人形模型');
+  const modal=$('mapping'),fields=$('fields');
+  fields.replaceChildren();
+  const labels={Hips:'骨盆',Spine:'脊柱',Head:'头',Arm:'上臂',ForeArm:'前臂',Hand:'手腕',UpLeg:'大腿',Leg:'小腿',Foot:'脚踝'};
+  const selects=[];
+  for(const k of required){
+    const label=document.createElement('label'),select=document.createElement('select');
+    label.textContent=(k.startsWith('Left')?'左':k.startsWith('Right')?'右':'')+labels[k.replace(/^(Left|Right)/,'')];
+    select.add(new Option('选择骨骼',''));
+    for(const n of bones.keys())select.add(new Option(n,n));
+    select.value=names[k]||'';
+    select.required=true;select.name=k;
+    label.append(select);fields.append(label);selects.push(select);
+  }
+  $('mapForm').onsubmit=e=>{
+    e.preventDefault();
+    if(new Set(selects.map(s=>s.value)).size!==required.length){
+      $('mapMsg').textContent='每个部位必须对应不同的骨骼';return;
+    }
+    for(const s of selects)names[s.name]=s.value;
+    for(const k of Object.keys(names)){
+      if(!required.includes(k)&&required.some(r=>names[r]===names[k]))delete names[k];
+    }
+    modal.close('apply');
+  };
+  $('mapMsg').textContent='部分骨骼名称未匹配，请检查下方对应关系。';
+  modal.returnValue='';
+  modal.showModal();
+  await new Promise(resolve=>modal.onclose=resolve);
+  if(modal.returnValue!=='apply')throw Error('已取消导入，保留原角色');
+  return names;
+}
+$('cancelMap').onclick=()=>$('mapping').close('cancel');
 async function loadRig(file,name){
   status('正在检查模型与骨骼…');
   const buffer=file instanceof File?await file.arrayBuffer():await (await fetch(file)).arrayBuffer();
@@ -82,25 +125,44 @@ async function loadRig(file,name){
     if(!/^(blob:|data:)/.test(url))throw Error('请导入贴图已内嵌的 GLB');
     return url;
   });
-  const model=(await new GLTFLoader(manager).parseAsync(buffer,'')).scene;
+  let model=await parseModel(buffer,name,manager);
+  let skinned=false;
+  model.traverse(o=>{if(o.isSkinnedMesh)skinned=true});
+  if(!skinned)model=autoRig(model);
+  const surfaces=[];
   const bones=new Map();
   model.traverse(o=>{
     if(o.isSkinnedMesh){
-      o.frustumCulled=false;
+      surfaces.push(o);o.frustumCulled=false;
       for(const b of o.skeleton.bones)bones.set(b.name,b);
     }
   });
-  if(!bones.size)throw Error('没有检测到蒙皮骨架，请选择已绑定的 GLB。');
-  const names=await post('/map',JSON.stringify([...bones.keys()]));
+  if(!bones.size)throw Error('无法识别人物骨骼');
+  const names=await matchBones(bones,model.userData.vrmBones);
   const byName=Object.fromEntries(Object.entries(names).map(([key,n])=>[key,bones.get(n)]));
   const group=new T.Group();group.add(model);group.updateMatrixWorld(true);
-  const box=new T.Box3().setFromObject(model);
+  // Frame only deforming geometry. Blender's custom bone display mesh can
+  // arrive as a detached Icosphere enclosing the character in FBX exports.
+  const box=new T.Box3();
+  for(const m of surfaces)box.expandByObject(m);
+  const helpers=[];
+  model.traverse(o=>{
+    if(!o.isMesh||o.isSkinnedMesh||o.children.length||!/^Icosphere(\d+)?$/i.test(o.name))return;
+    if(o.geometry.attributes.position.count<=240&&new T.Box3().setFromObject(o).containsBox(box))
+      helpers.push(o);
+  });
+  helpers.forEach(o=>o.removeFromParent());
   const h=box.max.y-box.min.y;
   if(!Number.isFinite(h)||h<=0)throw Error('角色尺寸无效');
   const scale=1.78/h;
   group.scale.setScalar(scale);
   group.position.copy(box.getCenter(new V())).multiplyScalar(-scale);
   group.position.y=-box.min.y*scale;
+  group.updateMatrixWorld(true);
+  let added=0;
+  if($('addDigits').checked){
+    for(const side of ['Left','Right'])added+=addFingers(surfaces,byName,side);
+  }
   group.updateMatrixWorld(true);
   const axis={};
   for(const [side,s] of [['Left',1],['Right',-1]]){
@@ -117,15 +179,23 @@ async function loadRig(file,name){
     const src=key==='Spine'&&!byName.Chest?'Chest':key;
     const digit=key.match(/^(Left|Right)Hand(Thumb|Index|Middle|Ring|Pinky)([123])$/);
     const parentKey=digit&&(digit[3]==='1'?digit[1]+'Hand':key.slice(0,-1)+(Number(digit[3])-1));
+    if(b.userData.digitAxis){
+      const direction=new V().fromArray(b.userData.digitAxis).applyQuaternion(rotation(b));
+      axis[key]=new Q().setFromUnitVectors(direction,new V(key.startsWith('Left')?1:-1,0,0));
+    }
     links.push({key,src,b,parentKey,local:b.quaternion.clone(),pos:b.position.clone(),
       offset:(axis[key]||new Q()).multiply(rotation(b))});
   });
   const root=byName.Hips,foot=byName.LeftFoot;
   const length=world(byName.LeftUpLeg).distanceTo(world(byName.LeftLeg))+
                world(byName.LeftLeg).distanceTo(world(foot));
+  const cloth=dress(model,byName);
   clearMotion();
   if(rig){scene.remove(rig.group);dispose(rig.model)}
-  const cloth=dress(model,byName);
+  const types=cloth.labels?.join('、')||(cloth.length>2?'宽袖、衣摆、长发':cloth.length?'衣摆、长发':'未识别独立衣片');
+  const fingerCount=links.filter(l=>l.parentKey).length;
+  $('fitNote').textContent=(model.userData.autoRig?'自动绑定初稿，请检查肩膝位置':'已有骨架')+
+    ' · '+types+' · 指骨 '+fingerCount+' 根（自动补 '+added+' 根）';
   rig={model,group,links,cloth,root,byName,base:world(root),scale:length/.86,
        sole:Math.min(world(foot).y,world(byName.RightFoot).y)};
   scene.add(group);
@@ -151,7 +221,7 @@ function pinLeg({upper,lower,foot,a,b},goal){
   }
   foot.quaternion.copy(rotation(foot.parent).invert().multiply(rig.links.find(l=>l.b===foot).offset));
 }
-for(const id of ['detail','flow'])$(id).onchange=()=>{video.pause();bake();update()};
+for(const id of ['detail','flow','collide'])$(id).onchange=()=>{video.pause();bake();update()};
 $('plant').onchange=()=>{if($('plant').checked)$('travel').checked=false;bake();update()};
 $('travel').onchange=()=>{if($('travel').checked){$('plant').checked=false;bake();update()}};
 // Bake in hierarchy order. Offsets account for A-pose arms and bone roll.
@@ -161,6 +231,7 @@ function bake(){
   const {links,root,base,scale,byName,sole}=rig;
   const detail=$('detail').checked;
   const flow=Number($('flow').value);
+  let contacts=0;
   const state={},clothState={},all=[...links,...rig.cloth];
   const times=take.root.map((_,i)=>i/take.report.fps);
   const legs=['Left','Right'].map(side=>{
@@ -234,10 +305,11 @@ function bake(){
         if(delta>1.12)hand.quaternion.slerp(rest,1-1.12/delta);
       }
     }
-    if(flow&&rig.cloth.length)simulate(byName,rig.cloth,clothState,flow);
+    if(flow&&rig.cloth.length)contacts+=simulate(byName,rig.cloth,clothState,flow,$('collide').checked);
     all.forEach(({b},j)=>values[j].push(...b.quaternion.toArray()));
     positions.push(...root.position.toArray());
   }
+  $('collisions').textContent=flow&&rig.cloth.length&&$('collide').checked?'衣片约束修正 '+contacts+' 次':'';
   const tracks=all.map(({b},i)=>new T.QuaternionKeyframeTrack(b.uuid+'.quaternion',times,values[i]));
   tracks.push(new T.VectorKeyframeTrack(root.uuid+'.position',times,positions));
   clip=new T.AnimationClip('Captured',times.length/30,tracks);
@@ -308,18 +380,40 @@ for(const [id,d] of [['prev',-1],['next',1]])$(id).onclick=()=>{
 onkeydown=e=>{
   if(e.code==='Space'&&!['INPUT','BUTTON','SELECT'].includes(e.target.tagName)){e.preventDefault();toggle()}
 };
-async function loadVideo(file){
-  video.pause();clearMotion();take=null;drawCurve();$('plant').checked=!file;
+let inputMovie=null;
+async function prepareMovie(file){
+  const start=$('start').valueAsNumber,seconds=$('seconds').valueAsNumber;
+  if(!(start>=0&&seconds>=.1&&seconds<=60))throw Error('起点不能为负，时长需在 0.1–60 秒内');
+  status('本地转换视频，请稍候…');
+  const res=await fetch('/prepare?start='+start+'&seconds='+seconds,{
+    method:'POST',headers:{'X-Studio':'1'},body:file});
+  if(!res.ok)throw Error(await res.json());
+  return res.blob();
+}
+$('convert').onclick=()=>task(()=>loadVideo(inputMovie,true));
+async function loadVideo(file,force=false){
+  if(file?.size>512*1024**2)throw Error('单个视频请控制在 512 MB 以内');
+  inputMovie=file;
+  let data=file;
+  const convert=!!file&&!config.preview&&(force||!/[.](mp4|webm)$/i.test(file.name)||
+    file.size>128*1024**2||$('start').valueAsNumber>0||$('seconds').valueAsNumber<60);
+  if(convert)data=await prepareMovie(file);
+  video.pause();clearMotion();take=null;drawCurve();$('collisions').textContent='';$('plant').checked=!file;
   $('frame').textContent='待提取';$('info').textContent='单人全身 · 自动骨骼匹配';
   if(sourceURL)URL.revokeObjectURL(sourceURL);
-  sourceURL=URL.createObjectURL(file||await (await fetch('/assets/sample.mp4')).blob());
+  sourceURL=URL.createObjectURL(data||await (await fetch('/assets/sample.mp4')).blob());
   $('vname').textContent=file?.name||'深蹲示例 · TensorFlow.js';
-  await new Promise((ok,fail)=>{
+  try{await new Promise((ok,fail)=>{
     video.onloadeddata=ok;video.onerror=()=>fail(Error('无法解码，请使用 H.264 MP4 或 WebM'));
     video.src=sourceURL;video.load();
-  });
+  })}catch(err){
+    if(file&&!convert&&!config.preview)return loadVideo(file,true);
+    throw err;
+  }
+  if(file&&!convert&&!config.preview&&!(video.duration<=60))return loadVideo(file,true);
+  if(convert)$('vname').textContent=file.name+' · 从 '+$('start').value+' 秒开始';
   $('seek').max=video.duration;video.playbackRate=Number($('rate').value);
-  if(!(video.duration<=60))throw Error('请将视频裁剪至 60 秒以内');
+  if(!(video.duration<=60.05))throw Error('请将视频裁剪至 60 秒以内');
   status('视频已就绪 · 点击提取动作');
 }
 function apply(data){
@@ -333,13 +427,15 @@ async function demo(){
   await loadVideo(null);
   if(!rig&&config.hero)await loadRig('/assets/hero.glb','云清霜 · 战斗绑定.glb');
   $('smooth').value='1';$('travel').checked=false;
-  apply(await (await fetch('/assets/sample.json')).json());
+  const demoData=await (await fetch('/assets/sample.json')).json();
+  $('fingers').checked=!!demoData.report.hand_frames;
+  apply(demoData);
   video.currentTime=1.6;
 }
 $('demo').onclick=()=>task(demo);
 $('capture').onclick=()=>task(async()=>{
   video.pause();
-  if(!(video.duration<=60))throw Error('视频不可用或超过 60 秒');
+  if(!(video.duration<=60.05))throw Error('视频不可用或超过 60 秒');
   const blob=await (await fetch(video.src)).blob();
   if(blob.size>128*1024**2)throw Error('文件超过 128 MB');
   status('正在提取姿态…');
