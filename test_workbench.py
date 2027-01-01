@@ -38,3 +38,21 @@ class WorkbenchTests(unittest.TestCase):
         self.assertNotIn("踝",flags)
         self.assertEqual(correct_crossings(t,p)[1],{})
         self.assertEqual(correct_crossings(t*4,damaged)[1],{})
+
+    def test_partial_distal_swaps(self):
+        t,p,_=samples(240)
+        t=t/3
+        p[:,27,0]=.34
+        p[:,28,0]=-.34
+        for j in [15,16,27,28]:
+            p[:,j,2]+=.1*np.sin(4*t+j)
+        p += np.random.default_rng(12).normal(0,.005,p.shape)
+        x=p.copy()
+        for i in range(5,235,10):
+            j=[15,16,19,20] if i%20==5 else [27,28,31,32]
+            x[i,j]=p[i,[j[1],j[0],j[3],j[2]]]
+        y,flags=correct_crossings(t,x)
+        bad=lambda a:(a!=p).any(axis=(1,2))
+        self.assertEqual(sum(bad(x)),23)
+        self.assertLessEqual(sum(bad(y)),1)
+        self.assertFalse((~bad(x)&bad(y)).any())

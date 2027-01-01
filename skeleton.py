@@ -120,15 +120,24 @@ def correct_crossings(t, points):
         normal = np.median(valid,axis=0)
         dt = np.diff(t)
         for i in np.flatnonzero((dt[:-1]>0)&(dt[1:]>0)&(np.maximum(dt[:-1],dt[1:])<.06))+1:
-            if not (np.abs(lengths[i]-normal)>.13).all():
+            # Use nearby clean frames as the reference during extension and recoil.
+            ref = .5*(lengths[i-1]+lengths[i+1])
+            if not (np.abs(ref-normal)<.09).all() or not (np.abs(lengths[i]-ref)>.075).all():
                 continue
             swapped = tips[i,::-1]
-            if not (np.abs(np.linalg.norm(swapped-parents[i],axis=1)-normal)<.07).all():
+            if not (np.abs(np.linalg.norm(swapped-parents[i],axis=1)-ref)<.045).all():
                 continue
             pred = tips[i-1]+(tips[i+1]-tips[i-1])*(dt[i-1]/(dt[i-1]+dt[i]))
             if ((np.linalg.norm(pred-swapped,axis=1)<.09).all() and
                     (np.linalg.norm(pred-tips[i],axis=1)>.23).all()):
-                out[i,left+right] = points[i,right+left]
+                out[i,joints] = swapped
+                # Fingers and heels may still be labelled correctly.
+                for a,b in zip(left[1:],right[1:]):
+                    pair = points[i,[a,b]]
+                    expected = points[[i-1,i+1]][:,[a,b]].mean(0)
+                    gain = np.linalg.norm(pair-expected,axis=1)-np.linalg.norm(pair[::-1]-expected,axis=1)
+                    if (gain>.05).all():
+                        out[i,[a,b]] = pair[::-1]
                 corrected.setdefault(label,[]).append(int(i+1))
     return out,corrected
 
