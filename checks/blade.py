@@ -32,7 +32,44 @@ def feet(actor,index):
     return y,z,x
 
 
-def motion(actor):
+def chain(actor,arm,pitch,yaw,roll):
+    """Blade paths independent of the kick, with a follow-up from each side."""
+    keys = [
+        [(24,1.23,-.49,42,-.305),(27,1.01,-.552,18,-.37),
+         (29,.875,-.506,-30,-.35),(31,.928,-.412,-6,-.295),
+         (32,1.104,-.342,25,-.294),(33,1.104,-.342,25,-.294),
+         (35,1.24,-.493,62,-.41),(38,1.447,-.286,68,-.435)],
+        [(24,1.10,-.604,48,.268),(28,1.22,-.81,46,.28),
+         (31,1.114,-.689,27,.257),(33,1.114,-.689,27,.257),
+         (35,1.217,-.791,54,.277),(38,1.11,-.621,65,.23)],
+        [(68,1.14,-.814,74,-.315),(72,1.085,-.842,51,-.325),
+         (76,1.134,-.696,32,-.301),(78,1.134,-.696,32,-.301),
+         (81,1.23,-.965,66,-.36),(85,1.15,-1.049,65,-.33)],
+        [(68,1.272,-.55,67,.32),(72,.975,-.611,16,.31),
+         (74,.839,-.647,-36,.244),(76,.928,-.518,-6,.218),
+         (77,1.119,-.471,33,.264),(78,1.119,-.471,33,.264),
+         (81,1.008,-.679,8,.28),(85,1.084,-.732,39,.24)]]
+    for j,w in enumerate([window(24,28,34,38),window(68,72,81,85)]):
+        arm[:4] = arm[:4]*(1-w)+path(keys[actor+2*j])*w
+        arm[4] *= 1-w
+    if actor:
+        # Turn the incoming tip away from the opposing edge during the rising parry.
+        arm[3] -= .046*window(60,63,63,64)
+        arm[4] -= 20*window(73,76,76,77)
+    for f,attacker in ((32,0),(77,1)):
+        push = window(f-4,f,f+1,f+6)
+        if actor==attacker:
+            yaw += (36 if not actor else -30)*push
+            pitch += 8*push
+            roll += (10 if not actor else -10)*push
+        else:
+            pitch -= 12*window(f,f+3,f+4,f+9)
+
+
+CHAIN = [(22,0),(32,0),(64,1),(77,1),(102,0)]
+
+
+def motion(actor,extended=False):
     h,z,pitch,yaw,roll = path(base.BODY[actor])
     arm = np.array(base.weapon_track(actor))
     x = .033*np.sin(.22*T)
@@ -58,8 +95,10 @@ def motion(actor):
         arm[3] -= .058*window(15,20,31,34)
     else:
         arm[3] += .058*window(15,20,31,34)
+    if extended:
+        chain(actor,arm,pitch,yaw,roll)
     root,q,rod = base.solve_pose(actor,np.column_stack((x,h,z)),pitch,yaw,roll,
-                                 feet,base.HITS,arm)
+                                 feet,sorted(CHAIN+[(40,0)]) if extended else base.HITS,arm)
     if not actor:
         for side,s in base.SIDES:
             foot = q['Hips']*q[side+'UpLeg']*q[side+'Leg']
@@ -73,8 +112,15 @@ def motion(actor):
 
 
 if __name__=='__main__':
-    folder = Path(sys.argv[1])
-    base.build(folder,motion,CUTS)
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('folder',type=Path)
+    parser.add_argument('--chain',action='store_true')
+    args = parser.parse_args()
+    folder = args.folder
+    extended = args.chain
+    rods = base.build(folder,lambda i:motion(i,extended),CHAIN if extended else CUTS)
+    np.save(folder/'edges.npy',np.array(rods))
     records = folder/'impacts.json'
     strikes = json.loads(records.read_text())
     for strike in strikes:

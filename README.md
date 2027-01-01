@@ -283,3 +283,25 @@ python checks/package_angles.py output/sword output/blades --edit-only
 ```
 
 双剑使用程序编排的 30 fps 训练骨架，每个源帧重复两次输出 60 fps 视频。转髋踢击发生在第 41 帧，surfaces.json 的 kick 是鞋面顶点到对手网格的采样距离，单位为米。交锋特效基于预设事件和武器轴线。碰撞检测仅覆盖采样时点与指定部位，未做连续碰撞或真人视频剑术识别。
+
+## 双剑连招与变速分镜
+
+手工编排的双人测试段包含五次交剑和一次转身踢。两名角色共用一条时间线，九个镜头保持左右关系。剑光沿握剑骨骼带动的刃尖轨迹扫出，格挡火花和拟音跟随同一组接触帧。动作段用于检查动画和镜头，不需要摄像头。
+
+在仓库根目录运行，使用 Python + NumPy + SciPy、Blender 5.3 与 FFmpeg，确保三个命令均在 PATH 中。请使用新的输出目录。
+
+```powershell
+python checks/blade.py --chain output/source
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike output/source
+blender -b --disable-autoexec output/source/Lab.blend --python-exit-code 1 --python checks/cinema.py -- stock output/edit
+python checks/cinema_foley.py output/edit
+ffmpeg -framerate 30 -start_number 1 -i output/edit/frames/%04d.jpg -i output/edit/Duel.wav -c:v libx264 -crf 15 -pix_fmt yuv420p -c:a aac -movflags +faststart output/edit/Cinematic.mp4
+```
+
+- `Duel.glb` 保留 142 帧原速动作、两套 69 骨骼和同一条双人动画。导入时保留双方的相对位置。武器随握剑手移动。
+- `Cinema.blend` 包含 341 帧变速剪辑、相机标记、轨迹形态键和火花。要调整速度与构图，修改 `checks/cinema.py` 中的 knots 和 shots，重新生成。拟音单独保存在 WAV 中。
+- `timeline.json` 中帧号从 1 开始。交剑发生在成片第 48、75、141、171、252 帧，踢击在第 100 帧。
+- 完整生成会检查角色间网格相交，原速每秒采样 300 次，剪辑版逐帧检查。报告为 `source_check.json` 和 `collisions.json`。检查不覆盖单个角色自身穿插、连续时间碰撞或游戏引擎内插值差异。
+- `stock` 使用公开的程序化练习模型。替换为本地 Ink 角色的 character.blend 路径即可使用专用头部适配和练功服。原始角色资产未随仓库发布，部件名和静止姿势约定见 `checks/costume.py`。只需预览时，在 stock 前加 `--sample`，跳过完整检查和导出。
+
+不加 `--chain` 时保留原有三次交剑的版本，使用原有 director.py 镜头流程。

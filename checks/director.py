@@ -219,32 +219,33 @@ def contacts():
                 spark.keyframe_insert('scale',frame=frame(t+k))
 
 
-stage()
-contacts()
-cams = key_cameras()
-cuts = ([(0,'Shoulder'),(17,'Low'),(37,'Impact'),(67,'Crane'),(94,'Impact'),(116,'Master')]
-        if evade else [(0,'Arc'),(17,'Impact'),(30,'Low'),(52,'Shoulder'),(72,'Master'),(100,'Impact'),(110,'Arc')])
-scene.render.resolution_x = 1280
-scene.render.resolution_y = 720
-scene.render.image_settings.quality = 95
-scene.render.filepath = '//frames/'
-scene.camera = cams[cuts[0][1]]
-scene.frame_set(1)
-if '--sample' not in sys.argv:
-    for t,name in cuts:
-        marker = scene.timeline_markers.new(name,frame=frame(t))
-        marker.camera = cams[name]
-    bpy.ops.wm.save_as_mainfile(filepath=str(dest/'Director.blend'))
-    for m in list(scene.timeline_markers):
-        scene.timeline_markers.remove(m)
-    (dest/'cuts.json').write_text(json.dumps(cuts))
-for name,cam in cams.items():
-    if '--only' in sys.argv and name!=sys.argv[sys.argv.index('--only')+1]:
-        continue
-    for i in ([0,24,54,92,118,158,202,218,246] if '--sample' in sys.argv else range(284)):
-        if '--edit-only' in sys.argv and name!=next(n for start,n in reversed(cuts) if i>=2*start):
+if __name__=='__main__':
+    stage()
+    contacts()
+    cams = key_cameras()
+    cuts = ([(0,'Shoulder'),(17,'Low'),(37,'Impact'),(67,'Crane'),(94,'Impact'),(116,'Master')]
+            if evade else [(0,'Arc'),(17,'Impact'),(30,'Low'),(52,'Shoulder'),(72,'Master'),(100,'Impact'),(110,'Arc')])
+    scene.render.resolution_x = 1280
+    scene.render.resolution_y = 720
+    scene.render.image_settings.quality = 95
+    scene.render.filepath = '//frames/'
+    scene.camera = cams[cuts[0][1]]
+    scene.frame_set(1)
+    if '--sample' not in sys.argv:
+        for t,name in cuts:
+            marker = scene.timeline_markers.new(name,frame=frame(t))
+            marker.camera = cams[name]
+        bpy.ops.wm.save_as_mainfile(filepath=str(dest/'Director.blend'))
+        for m in list(scene.timeline_markers):
+            scene.timeline_markers.remove(m)
+        (dest/'cuts.json').write_text(json.dumps(cuts))
+    for name,cam in cams.items():
+        if '--only' in sys.argv and name!=sys.argv[sys.argv.index('--only')+1]:
             continue
-        scene.frame_set(frame(i//2 if fps==30 else i/2))
-        scene.camera = cam
-        scene.render.filepath = str(dest/name/('%04d.jpg'%(i+1)))
-        bpy.ops.render.render(write_still=True)
+        for i in ([0,24,54,92,118,158,202,218,246] if '--sample' in sys.argv else range(284)):
+            if '--edit-only' in sys.argv and name!=next(n for start,n in reversed(cuts) if i>=2*start):
+                continue
+            scene.frame_set(frame(i//2 if fps==30 else i/2))
+            scene.camera = cam
+            scene.render.filepath = str(dest/name/('%04d.jpg'%(i+1)))
+            bpy.ops.render.render(write_still=True)
