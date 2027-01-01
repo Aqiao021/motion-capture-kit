@@ -31,7 +31,9 @@ jobs:
           /usr/bin/python3 checks/encircle.py output/trio output/spacing.json
           xvfb-run -a blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike --quick --no-preview output/trio
           xvfb-run -a blender -b --disable-autoexec output/trio/Lab.blend --python-exit-code 1 --python checks/encircle_render.py -- stock output/film
-          ffmpeg -loglevel error -framerate 30 -i output/film/frames/%04d.jpg -pix_fmt yuv420p -crf 17 -movflags +faststart output/film/Trio.mp4
+          /usr/bin/python3 checks/encircle_export.py output/film output/trio/moves.json
+          /usr/bin/python3 checks/encircle_audio.py output/trio
+          ffmpeg -loglevel error -framerate 30 -i output/film/frames/%04d.jpg -i output/trio/movement.wav -pix_fmt yuv420p -crf 17 -movflags +faststart output/film/Trio.mp4
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -43,5 +45,6 @@ jobs:
             output/trio/root_motion.json
             output/spacing.json
             output/film/Trio.glb
+            output/film/clips/*.glb
             output/film/Trio.mp4
             output/film/collisions.json

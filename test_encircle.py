@@ -14,7 +14,8 @@ class EncircleTests(unittest.TestCase):
             root,q,feet = pose(actor)
             positions = forward(root,q,EXTENDED)
             self.assertTrue(np.isfinite(np.stack(list(positions.values()))).all())
-            self.assertGreater(np.ptp(root[:,2]),2)
+            self.assertGreater(np.linalg.norm(np.ptp(root[:,[0,2]],axis=0)),2)
+            self.assertGreater(np.linalg.norm(np.diff(root[:,[0,2]],axis=0),axis=1).sum(),6)
             for (name,_),(foot,_) in zip(SIDES,feet):
                 contact = foot[:,1]<.06501
                 self.assertGreater(int(contact.sum()),45)
