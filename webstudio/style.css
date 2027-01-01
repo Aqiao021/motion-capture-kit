@@ -26,8 +26,8 @@ i{font:12px monospace;margin-right:6px}input{accent-color:var(--mint)}
 #seek::-webkit-slider-thumb{appearance:none;width:3px;height:35px;background:var(--mint)}
 #seek::-moz-range-thumb{width:3px;height:35px;background:var(--mint);border:none}
 .controls button,.controls select,select{padding:6px 10px;font-size:12px}
-output{font:13px monospace;color:#d3dbe5}.settings{gap:24px;flex-wrap:wrap}.settings label{white-space:nowrap}
-#frame,#info{margin-left:auto}.note{margin-top:14px;line-height:1.65}
+output{font:13px monospace;color:#d3dbe5}.settings{gap:12px;flex-wrap:wrap}.settings label{white-space:nowrap}
+#frame,#info{margin-left:auto}#info{order:2;margin:0;font-size:12px}.settings .primary{margin-left:auto}.note{margin-top:14px;line-height:1.65}
 .error{color:#ffb995}label{cursor:pointer}
 @media(max-width:800px){main{width:96%}.top{align-items:start;flex-direction:column}.bar{padding:0 6px}.bar button,.file{padding:3px}.stage{height:36vh}.settings{gap:10px}#status{max-width:90vw;white-space:normal}.bar b{font-size:12px}.bar i,small,#frame,#info{display:none}.controls{gap:4px}.pair{gap:6px}.actions button{padding:7px}.foot span{max-width:19vw}}
 @media(max-width:540px){.bar{height:55px;flex-wrap:wrap;gap:0}.bar b{width:100%}.bar label,.bar button{font-size:11px}.controls{flex-wrap:wrap}.stage{height:34vh}#transport{padding:9px}.settings{font-size:12px}}

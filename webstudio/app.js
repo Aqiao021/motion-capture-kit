@@ -1,3 +1,4 @@
+import {dress,refine,simulate} from './drape.js';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -25,7 +26,8 @@ function update(){
   $('bvh').disabled=busy||!take;
   $('glb').disabled=busy||!clip;
   $('demo').disabled=busy||!config.demo;
-  for(const id of ['fileVideo','fileRig','smooth','travel','plant']) $(id).disabled=busy;
+  for(const id of ['fileVideo','fileRig','smooth','travel','plant','detail','flow','fingers']) $(id).disabled=busy;
+  $('flow').disabled=busy||!rig?.cloth.length;
   $('pickRig').hidden=!!rig;$('pickVideo').hidden=!!video.src;
 }
 async function task(fn){
@@ -57,7 +59,7 @@ new ResizeObserver(()=>{
 const world=b=>b.getWorldPosition(new V()), rotation=b=>b.getWorldQuaternion(new Q());
 function clearMotion(){
   mixer?.stopAllAction();mixer=null;clip=null;
-  if(rig) for(const item of rig.links){
+  if(rig) for(const item of [...rig.links,...rig.cloth]){
     item.b.position.copy(item.pos);item.b.quaternion.copy(item.local);
   }
   last=-1;
@@ -113,7 +115,9 @@ async function loadRig(file,name){
     const key=Object.keys(byName).find(n=>byName[n]===b);
     if(!key)return;
     const src=key==='Spine'&&!byName.Chest?'Chest':key;
-    links.push({key,src,b,local:b.quaternion.clone(),pos:b.position.clone(),
+    const digit=key.match(/^(Left|Right)Hand(Thumb|Index|Middle|Ring|Pinky)([123])$/);
+    const parentKey=digit&&(digit[3]==='1'?digit[1]+'Hand':key.slice(0,-1)+(Number(digit[3])-1));
+    links.push({key,src,b,parentKey,local:b.quaternion.clone(),pos:b.position.clone(),
       offset:(axis[key]||new Q()).multiply(rotation(b))});
   });
   const root=byName.Hips,foot=byName.LeftFoot;
@@ -121,10 +125,12 @@ async function loadRig(file,name){
                world(byName.LeftLeg).distanceTo(world(foot));
   clearMotion();
   if(rig){scene.remove(rig.group);dispose(rig.model)}
-  rig={model,group,links,root,byName,base:world(root),scale:length/.86,
+  const cloth=dress(model,byName);
+  rig={model,group,links,cloth,root,byName,base:world(root),scale:length/.86,
        sole:Math.min(world(foot).y,world(byName.RightFoot).y)};
   scene.add(group);
-  $('bones').textContent=links.length+' 根匹配骨骼';
+  $('bones').textContent=links.length+' 根人体骨骼 · '+cloth.length+' 根衣发骨骼';
+  $('flow').disabled=!cloth.length;
   $('rname').textContent=name;
   $('home').click();bake();
   status(take?'模型已匹配 · 播放查看同步动作':'角色已加载 · 请提取视频动作');
@@ -145,6 +151,7 @@ function pinLeg({upper,lower,foot,a,b},goal){
   }
   foot.quaternion.copy(rotation(foot.parent).invert().multiply(rig.links.find(l=>l.b===foot).offset));
 }
+for(const id of ['detail','flow'])$(id).onchange=()=>{video.pause();bake();update()};
 $('plant').onchange=()=>{if($('plant').checked)$('travel').checked=false;bake();update()};
 $('travel').onchange=()=>{if($('travel').checked){$('plant').checked=false;bake();update()}};
 // Bake in hierarchy order. Offsets account for A-pose arms and bone roll.
@@ -152,6 +159,9 @@ function bake(){
   clearMotion();
   if(!take||!rig)return;
   const {links,root,base,scale,byName,sole}=rig;
+  const detail=$('detail').checked;
+  const flow=Number($('flow').value);
+  const state={},clothState={},all=[...links,...rig.cloth];
   const times=take.root.map((_,i)=>i/take.report.fps);
   const legs=['Left','Right'].map(side=>{
     const [upper,lower,foot]=['UpLeg','Leg','Foot'].map(k=>byName[side+k]);
@@ -159,9 +169,18 @@ function bake(){
   });
   let anchors;
   const sleeveRoll={};
-  const values=links.map(()=>[]),positions=[];
+  const values=all.map(()=>[]),positions=[];
   for(let i=0;i<times.length;i++){
-    for(const {b,src,offset,key} of links){
+    for(const {b,src,offset,key,parentKey,local} of links){
+      if(parentKey){
+        b.quaternion.copy(local);
+        if(take.turns[src]){
+          const relative=new Q().fromArray(take.turns[parentKey][i]).invert()
+            .multiply(new Q().fromArray(take.turns[src][i]));
+          b.quaternion.multiply(offset.clone().invert().multiply(relative).multiply(offset));
+        }
+        continue;
+      }
       const q=new Q().fromArray(take.turns[src][i]).multiply(offset);
       // Compact robe rigs bind wide sleeves to the forearms. Constrain only
       // axial twist so the measured elbow-to-wrist vector stays unchanged.
@@ -206,10 +225,20 @@ function bake(){
       root.position.copy(root.parent.worldToLocal(world(root).add(new V(0,-drop,0))));
       legs.forEach((l,j)=>pinLeg(l,anchors[j]));
     }
-    links.forEach(({b},j)=>values[j].push(...b.quaternion.toArray()));
+    if(detail){
+      for(const side of ['Left','Right']){
+        refine(byName,side,state);
+        const hand=byName[side+'Hand'];
+        const rest=links.find(l=>l.b===hand).local;
+        const delta=rest.angleTo(hand.quaternion);
+        if(delta>1.12)hand.quaternion.slerp(rest,1-1.12/delta);
+      }
+    }
+    if(flow&&rig.cloth.length)simulate(byName,rig.cloth,clothState,flow);
+    all.forEach(({b},j)=>values[j].push(...b.quaternion.toArray()));
     positions.push(...root.position.toArray());
   }
-  const tracks=links.map(({b},i)=>new T.QuaternionKeyframeTrack(b.uuid+'.quaternion',times,values[i]));
+  const tracks=all.map(({b},i)=>new T.QuaternionKeyframeTrack(b.uuid+'.quaternion',times,values[i]));
   tracks.push(new T.VectorKeyframeTrack(root.uuid+'.position',times,positions));
   clip=new T.AnimationClip('Captured',times.length/30,tracks);
   mixer=new T.AnimationMixer(rig.model);
@@ -295,7 +324,9 @@ async function loadVideo(file){
 }
 function apply(data){
   take=data;bake();drawCurve();last=-1;
+  const hand=data.report.hand_frames;
   $('info').textContent=data.report.input_frames+' 帧输入 · '+data.report.lost_frames.length+' 帧躯干缺失 · 30 fps 输出';
+  if(hand)$('info').textContent+=' · 手部有效帧 左 '+hand.Left+' / 右 '+hand.Right;
   status(rig?'动作已同步 · 拖动时间轴对照姿势':'动作已提取 · 导入 GLB 驱动角色');
 }
 async function demo(){
@@ -318,7 +349,7 @@ $('capture').onclick=()=>task(async()=>{
     if(active&&msg)status(msg);
   },600);
   try{
-    const result=await post('/capture?smooth='+$('smooth').value+'&travel='+Number($('travel').checked),blob);
+    const result=await post('/capture?smooth='+$('smooth').value+'&travel='+Number($('travel').checked)+'&fingers='+Number($('fingers').checked),blob);
     apply(result);video.currentTime=0;
   }finally{active=false;clearInterval(timer)}
 });

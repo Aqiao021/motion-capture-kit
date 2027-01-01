@@ -30,3 +30,20 @@ class BrowserStudio(unittest.TestCase):
         self.assertEqual(result['points'][0][12],[-1,-1])
         self.assertEqual(result['turns']['Hips'][0],[0,0,0,1])
         self.assertIn('Frames: 3',result['bvh'])
+
+    def test_extended_rig(self):
+        from fingers import EXTENDED
+        names=['mixamorig'+name for name in EXTENDED]
+        self.assertEqual(len(web.mapping(names)),51)
+
+    @patch('capture.estimate')
+    @patch('capture.convert')
+    def test_hand_fallback(self,convert,estimate):
+        missing=np.full((3,2,21,3),np.nan)
+        tracks=[(np.arange(3)/30,None,np.zeros((3,33,2)),missing)]
+        estimate.return_value=(tracks,(64,80),[],[])
+        convert.return_value=(np.zeros((3,3)),np.zeros((3,len(RIG),3)),{'frames':3})
+        result=web.motion('clip.mp4',fingers=True)
+        self.assertEqual(len(result['turns']),21)
+        self.assertEqual(result['report']['hand_frames'],{'Left':0,'Right':0})
+        self.assertTrue(estimate.call_args.kwargs['fingers'])

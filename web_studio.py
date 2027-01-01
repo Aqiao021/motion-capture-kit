@@ -22,7 +22,11 @@ lock = threading.Lock()
 progress = ''
 
 
-def motion(path, smooth=1, travel=False):
+DIGITS = [s+'Hand'+finger+str(j) for s in ('Left','Right')
+          for finger in ('Thumb','Index','Middle','Ring','Pinky') for j in range(1,4)]
+
+
+def motion(path, smooth=1, travel=False, fingers=False):
     import numpy as np
     from scipy.spatial.transform import Rotation
     import capture
@@ -31,17 +35,24 @@ def motion(path, smooth=1, travel=False):
     def update(msg):
         global progress
         progress = msg
-    tracks,size,_,_ = capture.estimate(path,capture.HERE/'pose_landmarker_full.task',update,max_seconds=60)
-    times,world,xy,_ = tracks[0]
+    tracks,size,_,_ = capture.estimate(path,capture.HERE/'pose_landmarker_full.task',update,fingers=fingers,max_seconds=60)
+    times,world,xy,hands = tracks[0]
     pos,angles,report = capture.convert(times,world,xy,30,smooth,not travel,foot_lock=True)
+    rig = RIG
+    if fingers:
+        from fingers import attach, EXTENDED
+        detail,counts = attach(times,hands,angles,30)
+        report['hand_frames'] = counts
+        if max(counts.values())>=2:
+            rig,angles = EXTENDED,detail
     rotations, locals_ = {}, {}
-    for i,(name,(parent,*_)) in enumerate(RIG.items()):
+    for i,(name,(parent,*_)) in enumerate(rig.items()):
         local = Rotation.from_euler('ZXY',angles[:,i],degrees=True)
         locals_[name] = local
         rotations[name] = rotations[parent]*local if parent else local
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)/'track.bvh'
-        write_bvh(path,pos,angles,30)
+        write_bvh(path,pos,angles,30,rig)
         bvh = path.read_text()
     joints = forward(pos,locals_)
     floor = np.minimum(joints["LeftToeBase"][:,1],joints["RightToeBase"][:,1])
@@ -54,7 +65,7 @@ def motion(path, smooth=1, travel=False):
 def mapping(names):
     if not isinstance(names,list) or len(names)>2048 or any(not isinstance(n,str) for n in names):
         raise ValueError('无效骨架')
-    bones = match(BODY,names)
+    bones = match(BODY+DIGITS,names)
     missing = REQUIRED-set(bones)
     if missing:
         raise ValueError('未匹配骨骼 · '+', '.join(sorted(missing)))
@@ -89,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
         if url=='/config':
             return self.send(encode(dict(preview=self.server.preview,hero=(CACHE/'hero.glb').exists(),demo=(CACHE/'sample.json').exists())))
         name = 'index.html' if url=='/' else url[1:]
-        if name not in ('index.html','app.js','style.css','assets/sample.json','assets/sample.mp4','assets/hero.glb') and not (
+        if name not in ('index.html','app.js','drape.js','style.css','assets/sample.json','assets/sample.mp4','assets/hero.glb') and not (
                 name.startswith('assets/three/') and name.endswith('.js') and all(
                     part.isidentifier() for part in name[:-3].replace('.','/').split('/'))):
             return self.send_error(404)
@@ -131,7 +142,8 @@ class Handler(BaseHTTPRequestHandler):
                     if header[4:8]!=b'ftyp' and not header.startswith(b'\x1aE\xdf\xa3'):
                         raise ValueError('请选择 MP4、MOV 或 WebM')
                     opts = parse_qs(url.query)
-                    data = encode(motion(path,int(opts.get('smooth',['1'])[0]),opts.get('travel')==['1']))
+                    data = encode(motion(path,int(opts.get('smooth',['1'])[0]),opts.get('travel')==['1'],
+                                         opts.get('fingers')==['1']))
             finally:
                 progress = ''
                 lock.release()
