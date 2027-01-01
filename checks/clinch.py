@@ -31,10 +31,10 @@ def blend(a,b):
 
 def legs(actor,j):
     starts = [[(.12,-.86),(-.16,-1.35)],[(-.14,.83),(.16,1.37)]]
-    steps = [[[(11,19,.49,-.62),(32,39,.29,-.31),(85,92,.21,-.56),(100,106,.18,-.26)],
-              [(21,29,.12,-.95),(43,50,-.16,-.73),(81,88,-.21,-1.06),(108,115,-.15,-.83)]],
-             [[(14,20,-.15,.43),(40,46,-.16,.25),(86,93,-.18,.47),(114,124,-.19,.95)],
-              [(24,31,.17,1.01),(48,54,.18,.79),(88,98,.23,1.18),(108,115,.25,1.54),(122,139,.26,1.17)]]]
+    steps = [[[(10,18,.59,-.66),(32,39,.29,-.31),(85,92,.21,-.56),(100,106,.18,-.26)],
+              [(19,28,.19,-.98),(43,50,-.16,-.73),(81,88,-.21,-1.06),(108,115,-.15,-.83)]],
+             [[(14,20,-.15,.43),(40,46,-.16,.25),(86,93,-.18,.47),(114,122,-.31,.99),(125,132,-.34,.90)],
+              [(24,31,.17,1.01),(48,54,.18,.79),(88,98,.23,1.18),(108,115,.34,1.34),(120,134,.23,1.11)]]]
     x,z = starts[actor][j]
     pos = np.tile([x,.065,z],(len(T),1))
     for a,b,xx,zz in steps[actor][j]:
@@ -42,13 +42,19 @@ def legs(actor,j):
         pos[:,1] += .1*np.sin(np.pi*np.clip((T-a)/(b-a),0,1))**2
         x,z = xx,zz
     if actor:
-        pos[:,1] += .04*blend(110,122)
+        # One heel plants through the collapse, the other leg kicks up on impact.
+        if j == 0:
+            pos[:,1] += .04*blend(121,126)+.20*(blend(123,128)-blend(128,135))
+        else:
+            pos[:,1] += .034*blend(122,130)-.10*np.sin(np.pi*np.clip((T-120)/14,0,1))**2
     return pos
 
 
 BODY = [
- [(0,0,.77,-1.12,8,-14,0),(10,0,.64,-1.08,19,-23,-6),
-  (20,.32,.64,-.89,-4,44,-25),(24,.35,.57,-.82,9,48,-18),
+ [(0,0,.77,-1.12,8,-14,0),(9,-.035,.65,-1.1,17,-24,-5),
+  (13,.035,.59,-1.04,9,-4,-12),(17,.245,.66,-.99,5,55,-19),
+  (20,.415,.635,-.935,14,79,-11),(23,.46,.535,-.84,23,72,1),
+  (26,.416,.55,-.775,25,45,10),
   (31,.27,.68,-.77,21,8,8),(39,.15,.68,-.59,14,30,6),
   (43,.17,.59,-.55,-6,11,-14),(51,.04,.71,-.54,19,29,6),
   (57,0,.69,-.51,14,24,4),(62,-.045,.57,-.58,21,46,12),
@@ -63,10 +69,12 @@ BODY = [
   (67,0,.72,.55,9,-14,6),(73,0,.68,.54,13,-8,2),(78,0,.58,.43,29,-31,-10),
   (82,0,.64,.44,26,-28,-6),(88,.02,.72,.65,-9,17,12),
   (98,0,.69,.81,15,-11,-4),(106,0,.69,.72,16,-13,-6),
-  (109,.05,.67,.81,-12,21,9),(114,.10,.66,1.12,-31,24,10),
-  (119,.08,.45,1.41,-29,18,7),(124,.04,.16,1.64,-57,8,3),
-  (128,.01,.135,1.68,-86,1,0),(131,0,.15,1.7,-78,0,0),(136,0,.13,1.71,-86,0,0),
-  (141,0,.13,1.71,-86,0,0)]]
+  (109,.035,.665,.78,-13,20,7),(112,.09,.70,.95,-31,33,12),
+  (116,.16,.62,1.20,-19,22,16),(119,.19,.49,1.36,-7,7,19),
+  (122,.18,.305,1.51,-23,-12,23),(124,.14,.153,1.60,-43,-19,18),
+  (126,.092,.165,1.65,-65,-14,11),(128,.04,.142,1.68,-85,-6,4),
+  (130,.005,.158,1.69,-80,0,-3),(133,-.007,.136,1.70,-84,4,-5),
+  (137,.006,.133,1.708,-86,3,-3),(141,.012,.132,1.71,-85,2,-2)]]
 
 
 def motion(actor):
@@ -77,6 +85,18 @@ def motion(actor):
         return face*R.from_euler('YXZ',np.column_stack((yaw*a,p*b,r*c)),degrees=True)
     hip,spine,chest = rot(.58,.27+.73*fall,.35),rot(.78,.61+.39*fall,.63),rot(1,1,1)
     neck,head = rot(.5,.44+.56*fall,.45),rot(.15,.25+.71*fall,.15)
+    if not actor:
+        # Let the ribs clear the attack first. Keep the gaze on the opponent.
+        slip = blend(10,18)-blend(19,30)
+        hip = rot(.58-.31*slip,.27,.35)
+        spine = rot(.78-.11*slip,.61,.63)
+        head = face*R.from_euler('YXZ',np.column_stack((yaw*.15-31*slip,
+                    p*.25+9*slip,r*.15-7*slip)),degrees=True)
+    else:
+        # Keep the chin off the floor as the shoulders catch up to the hips.
+        tuck = 27*(blend(112,122)-blend(126,135))+6*(blend(130,133)-blend(133,141))
+        head = head*R.from_euler('X',tuck[:,None],degrees=True)
+        neck = neck*R.from_euler('X',.53*tuck[:,None],degrees=True)
     root = np.column_stack((x,y,z))
     q = dict(Hips=hip,Spine=hip.inv()*spine,Chest=spine.inv()*chest,
              Neck=chest.inv()*neck,Head=neck.inv()*head)
@@ -95,7 +115,13 @@ def motion(actor):
         thigh = hip*swing([0,-1,0],hip.inv().apply(knee-top))
         shin = thigh*swing([0,-1,0],thigh.inv().apply(end-knee))
         q[side+'UpLeg'],q[side+'Leg'] = hip.inv()*thigh,thigh.inv()*shin
-        q[side+'Foot'] = shin.inv()*face*R.from_euler('X',(-67*fall)[:,None],degrees=True)
+        if actor:
+            lift = blend(119,127) if not j else blend(122,132)
+            foot = R.from_euler('YX',np.column_stack((s*lift*29,(-76 if not j else -42)*lift)),degrees=True)
+        else:
+            pivot = (blend(10,18)-blend(32,39)) if not j else (blend(19,27)-blend(43,50))
+            foot = R.from_euler('Y',(pivot*(42 if not j else 16))[:,None],degrees=True)
+        q[side+'Foot'] = shin.inv()*face*foot
         q[side+'ToeBase'] = R.identity(len(T))
         shoulder = center+chest.apply([s*.195,.15,0])
         q[side+'Shoulder'] = R.identity(len(T))
@@ -118,7 +144,16 @@ def motion(actor):
             touch = blend(29,39)-blend(42,48)+blend(51,56)-blend(75,80)
             target = rest+(np.column_stack((.105+0*T,1.07+.045*np.sin(.4*T),(.146 if actor else -.146)+.04*np.sin(.35*T)))-rest)*touch[:,None]
         if actor:
-            target[:,1] = np.maximum(target[:,1],.24)
+            # Separate balance reach, brace and delayed recovery of the free arm.
+            points = ([(108,-.25,1.12,.4),(113,-.53,1.42,.91),(118,-.45,.91,1.51),
+                       (124,-.385,.138,1.84),(128,-.47,.12,1.93),(134,-.54,.11,1.98),(141,-.55,.103,2.01)]
+                      if j == 0 else
+                      [(108,.26,1.16,.36),(114,.59,1.29,.94),(119,.67,1.12,1.28),
+                       (124,.54,.87,1.69),(129,.32,.50,1.98),(134,.41,.28,2.13),(141,.49,.17,2.12)])
+            target += (np.array(path(points)).T-target)*blend(107,114)[:,None]
+        else:
+            guard = blend(10,17)-blend(21,31)
+            target += guard[:,None]*([.07,.09,-.15] if j else [-.16,-.15,.085])
         pole = face.apply(np.column_stack((s*(.97+fall),-.86+1.76*fall,-.36+T*0)))
         elbow,wrist = hinge(shoulder,target,pole,.29,.25)
         axis = [s,0,0]

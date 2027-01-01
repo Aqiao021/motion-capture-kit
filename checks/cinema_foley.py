@@ -55,7 +55,7 @@ for i,f in enumerate(data['hits']+(data['landings'] if heavy else [data['kick']]
     add(f+3,.125*depth*hit,-pan)
 steps = (17,24,56,58,63,70,104,112,118,123,128) if heavy else (12,29,38,48,56,73,88,97,109,119,134)
 if data.get('shared'):
-    steps = (19,29,39,46,50,54,88,93,98,106,115,124)
+    steps = (19,29,40,47,51,55,89,94,99,107,116,123)
     for event in ('catch','release'):
         add(data[event]-3,.054*air(t,390,2700)*np.exp(-((t-.11)/.07)**2),-.1)
     add(data['counter'],.068*np.exp(-6*t)*np.sin(2*np.pi*1750*t),.14)

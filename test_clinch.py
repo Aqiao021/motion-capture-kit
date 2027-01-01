@@ -15,6 +15,27 @@ class ClinchTests(unittest.TestCase):
         self.assertGreater(np.ptp(a[:32,0]),.3)
         self.assertLess(b[-1,1],.16)
 
+    def test_slip_leads_with_shoulders(self):
+        root,q,_ = motion(0)
+        chest = q['Hips']*q['Spine']*q['Chest']
+        facing = chest.apply([0,0,1])
+        self.assertGreater(facing[20,0],.9)
+        self.assertLess(q['Hips'].apply([0,0,1])[20,0],.55)
+        self.assertGreater(root[23,0]-root[9,0],.45)
+        self.assertLess(root[23,1],root[17,1]-.08)
+
+    def test_fall_has_separate_contacts(self):
+        from skeleton import forward
+        from checks.relay import EXTENDED
+        root,q,_ = motion(1)
+        pos = forward(root,q,EXTENDED)
+        self.assertLess(root[124,1],.17)
+        self.assertGreater(pos['Head'][124,1],.55)
+        self.assertLess(pos['Head'][128,1],.28)
+        self.assertGreater(pos['RightHand'][124,1]-pos['LeftHand'][124,1],.45)
+        self.assertGreater(pos['LeftFoot'][128,1]-pos['RightFoot'][128,1],.2)
+        self.assertGreater(pos['Head'][130,1],pos['Head'][128,1]+.02)
+
     def test_no_markers(self):
         image = np.zeros((240,320,3),np.uint8)
         wrists = np.array([[50.,110.],[240.,210.]])
