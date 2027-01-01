@@ -182,16 +182,23 @@ def clothes(arm,i,flow=False):
     bind(ob,arm,groups)
 
 
-def outfit(path,flow=False):
+def outfit(path,flow=False,actors='AB'):
     names = ['Face','Hair.L','Hair.R','Eye.L','Eye.R','Sidelock.L','Fringe.L']
     with bpy.data.libraries.load(str(path),link=False) as (src,dst):
         if not set(names)<=set(src.objects):
             raise ValueError('Ink rest meshes required')
         dst.objects = names.copy()
     parts = dict(zip(names,dst.objects))
-    for i,key in enumerate('AB'):
+    for i,key in enumerate(actors):
         arm = bpy.data.objects[key]
         clothes(arm,i,flow)
+        if i==2:
+            wrap = bpy.data.objects['Wrap'+key]
+            for mat in wrap.data.materials:
+                if mat.name.startswith('Jacket'):
+                    mat.diffuse_color = (.075,.335,.275,1)
+                elif mat.name.startswith('Facing'):
+                    mat.diffuse_color = (.56,.84,.62,1)
         if flow:
             streamers(arm,i)
         face(arm,parts,i)

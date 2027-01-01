@@ -7,11 +7,11 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 
-def check(steps=1,report=None):
+def check(steps=1,report=None,cast='AB'):
     scene = bpy.context.scene
     d = Path(bpy.data.filepath).parent
     actors = [(key,None,{o.name:o for o in scene.objects if o.type=='MESH' and
-               o.parent and o.parent.name==key}) for key in 'AB']
+               o.parent and o.parent.name==key}) for key in cast]
     assert all(len(a[2])>=1 for a in actors)
     collisions = {}
     faces = {}
@@ -48,12 +48,14 @@ def check(steps=1,report=None):
                         hits = [(a,b) for a,b in tree(blade).overlap(tree(o)) if a>=12]
                         if hits:
                             collisions.setdefault('Blade / '+k,[]).append((f,len(hits)))
-        for k,(lo,hi,o) in actors_data[0].items():
-            for j,(l,h,p) in actors_data[1].items():
-                if np.all(lo<=h) and np.all(l<=hi):
-                    overlaps = tree(o).overlap(tree(p))
-                    if overlaps:
-                        collisions.setdefault(k+' / '+j,[]).append((f,len(overlaps)))
+        from itertools import combinations
+        for first,second in combinations(actors_data,2):
+            for k,(lo,hi,o) in first.items():
+                for j,(l,h,p) in second.items():
+                    if np.all(lo<=h) and np.all(l<=hi):
+                        overlaps = tree(o).overlap(tree(p))
+                        if overlaps:
+                            collisions.setdefault(k+' / '+j,[]).append((f,len(overlaps)))
     (report or d/'collisions.json').write_text(json.dumps(dict(samples=tick+1, fps=steps*scene.render.fps, overlaps=collisions),indent=2))
     print('PAIRS',[(k,len(v),v[0],v[-1]) for k,v in collisions.items()])
     assert not collisions, collisions

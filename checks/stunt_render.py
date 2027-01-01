@@ -12,8 +12,11 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 s = bpy.context.scene
 s.render.fps = 30
 s.frame_start,s.frame_end = 1,142 if strike else 282 if relay else 91 if clash else 130
+actors = 'AB'
 if strike and (folder/'moves.json').exists():
-    s.frame_end = json.loads((folder/'moves.json').read_text())['frames']
+    moves = json.loads((folder/'moves.json').read_text())
+    s.frame_end = moves['frames']
+    actors = moves.get('actors','AB')
 s.world = bpy.data.worlds.new('Studio')
 s.world.color = (.54,.60,.69)
 
@@ -86,7 +89,7 @@ def support_keys():
 
 
 rigs = []
-for i,name in enumerate('AB'):
+for i,name in enumerate(actors):
     bpy.ops.import_anim.bvh(filepath=str(folder/(name+'.bvh')),axis_forward='-Z',axis_up='Y',
                             frame_start=1,rotate_mode='QUATERNION',global_scale=1.)
     arm = bpy.context.object
@@ -95,6 +98,8 @@ for i,name in enumerate('AB'):
         prepare_interpolation(arm)
     arm.animation_data.action.name = folder.name+'_'+name
     color = mat('Cobalt',(.035,.30,.62)) if i else mat('Vermilion',(.89,.115,.048))
+    if i==2:
+        color = mat('Jade',(.04,.46,.28))
     led = mat('Lens',(.072,.92,1)) if i else yellow
     # Model in source space. Build a single weighted mesh per actor.
     vertices,faces,weights,materials,indices = [],[],{},[],[]
@@ -283,7 +288,7 @@ def inspect():
         parts.append({k:(np.unique(v),v) for k,v in blocks.items()})
     gaps = {}
     labels = np.array([data[0][0].vertex_groups[v.groups[0].group].name for v in data[0][0].data.vertices])
-    low = [[],[]]
+    low = [[] for _ in actors]
     samples = range(1,s.frame_end+1)
     for f in samples:
         s.frame_set(f)
