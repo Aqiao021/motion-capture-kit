@@ -305,3 +305,25 @@ ffmpeg -framerate 30 -start_number 1 -i output/edit/frames/%04d.jpg -i output/ed
 - `stock` 使用公开的程序化练习模型。替换为本地 Ink 角色的 character.blend 路径即可使用专用头部适配和练功服。原始角色资产未随仓库发布，部件名和静止姿势约定见 `checks/costume.py`。只需预览时，在 stock 前加 `--sample`，跳过完整检查和导出。
 
 不加 `--chain` 时保留原有三次交剑的版本，使用原有 director.py 镜头流程。
+
+## 腾身避扫与压剑角力
+
+这段手工编排的双人练习可单独生成。在根目录运行下列命令，依赖同上。替换 stock 为本地 Ink 的 character.blend 路径可启用三束马尾和两片后摆。
+
+```powershell
+python checks/weight.py output/weight
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python checks/stunt_render.py -- --strike --no-preview output/weight
+blender -b --disable-autoexec output/weight/Lab.blend --python-exit-code 1 --python checks/cinema.py -- stock output/cut
+blender -b --disable-autoexec output/weight/Lab.blend --python-exit-code 1 --python checks/cinema.py -- --master stock output/study
+python checks/cinema_foley.py output/cut
+python checks/cinema_foley.py output/study
+foreach ($d in 'output/cut','output/study') {
+    ffmpeg -framerate 30 -start_number 1 -i "$d/frames/%04d.jpg" -i "$d/Duel.wav" -c:v libx264 -crf 15 -pix_fmt yuv420p -c:a aac -movflags +faststart "$d/Duel.mp4"
+}
+```
+
+原速第 18 帧踏步突刺，第 27 和 37 帧连续压剑，第 37–52 帧两剑保持交叉并反复压低、顶起。第 63–81 帧转体避扫，第 88 帧接剑，第 105 帧破防，蓝方换脚后撤。按 30 fps 播放，时间轴从 1 开始。
+
+- cut 输出原速 Duel.glb、变速 Cinema.blend、时间映射、网格检查和剪辑画面。study 仅输出固定机位画面和时间映射，方便对照脚步。请分别生成拟音。
+- 通过腿长和支撑脚位置限制骨盆高度。飞行高度按重力抛物线计算，转身改变全身朝向。发束与后摆使用六节骨链，惯性与约束在原速下计算，随剪辑同步重采样。
+- 剑刃交叉采用预先设计的双人位置和安全间隙，反震与失衡是编排动作。未实现实时接触力求解、自由对战或逐根头发模拟。测试命令为 `python -m unittest test_weight`。

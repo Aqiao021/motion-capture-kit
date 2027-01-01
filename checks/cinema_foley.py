@@ -30,19 +30,27 @@ def add(frame,sound,pan=0):
 t = np.arange(len(mix))/rate
 add(1,.014*air(t,100,750)*np.maximum(0,np.sin(np.pi*t/t[-1]))**.4)
 t = np.arange(rate*2)/rate
-for i,f in enumerate(data['hits']+[data['kick']]):
-    pan = [-.32,-.1,.35,.13,0,.18][i]
-    depth = [1,.79,.92,.88,1.26,1.04][i]
+heavy = 'landings' in data
+if heavy:
+    start,end = data['bind']
+    rub = np.sin(np.pi*np.minimum(1,t*fps/(end-start)))**2
+    add(start,.06*rub*(air(t,1250,4800)+.5*np.sin(2*np.pi*(1810*t+103*t*t))),.15)
+    add(1+np.argmin(abs(np.array(data['source'])-64)),
+        .12*np.exp(-((t-.31)/.20)**2)*air(t,180,1600),-.38)
+for i,f in enumerate(data['hits']+(data['landings'] if heavy else [data['kick']])):
+    pan = [-.32,-.1,.35,.13,0,-.21,.31][i]
+    depth = [1,.79,.92,.88,1.26,1.04,.82][i]
     sweep = np.exp(-((t-.244)/.071)**2)
     add(f-9,depth*.14*sweep*(air(t,280,1800)+.23*air(t,2500,8400)),pan)
     hit = .83*np.sin(2*np.pi*(51*t-2.8*np.exp(-49*t)))*np.exp(-13*t)
     hit += air(t,95,460)*.61*np.exp(-24*t)+.39*air(t,2500,9300)*np.exp(-87*t)
-    if i!=5:
+    if i<5:
         for freq in [936,1452,2188,3039,4822,7140]:
             hit += .144*np.sin(2*np.pi*freq*rng.uniform(.91,1.11)*t)*np.exp(-t*(2+freq/1190))
     add(f,depth*hit,pan)
     add(f+3,.125*depth*hit,-pan)
-for pose in (12,29,38,48,56,73,88,97,109,119,134):
+steps = (17,24,56,58,63,70,104,112,118,123,128) if heavy else (12,29,38,48,56,73,88,97,109,119,134)
+for pose in steps:
     f = 1+int(np.argmin(abs(np.array(data['source'])-pose)))
     add(f,(.21*air(t,75,240)+.065*air(t,840,2480))*np.exp(-24*t),rng.uniform(-.6,.6))
 mix[-rate//3:] *= np.linspace(1,0,rate//3)[:,None]

@@ -147,7 +147,7 @@ def solve(actor,root,q,original,feet,staff):
         q['Hips'] = R.from_euler('Y',180,degrees=True)*q['Hips']
     return root,q
 
-def stream(anchor,sign,length,count,centers,radii,wind):
+def stream(anchor,sign,length,count,centers,radii,wind,turn=None):
     """Verlet integration with length, outside-plane and floor constraints."""
     nodes = anchor[0]+np.arange(count+1)[:,None]*[sign*.55*length,-.82*length,np.sign(wind[2])*.15*length]
     old = nodes.copy()
@@ -165,7 +165,12 @@ def stream(anchor,sign,length,count,centers,radii,wind):
                 v = nodes[j]-nodes[j-1]
                 if j>1:
                     v = .58*v+.42*(nodes[j-1]-nodes[j-2])
-                v[0] = sign*max(v[0]*sign,(pin[0]-nodes[j-1,0])*sign)
+                if turn is None:
+                    v[0] = sign*max(v[0]*sign,(pin[0]-nodes[j-1,0])*sign)
+                else:
+                    # The outside half-space rotates with the belt or the head.
+                    outward = turn[i]
+                    v += outward*max(0.,np.dot(pin-nodes[j-1]-v,outward))
                 v[1] = max(v[1],.025-nodes[j-1,1])
                 if nodes[j-1,1] < .025+length:
                     v[0] += sign*.014
@@ -182,7 +187,7 @@ def stream(anchor,sign,length,count,centers,radii,wind):
                 prior = prev[j]-prev[j-1]
                 prior *= length/max(np.linalg.norm(prior),1e-8)
                 step = v-prior
-                v = prior+step*min(1.,.152*length/max(np.linalg.norm(step),1e-8))
+                v = prior+step*min(1.,(.152 if turn is None else .225)*length/max(np.linalg.norm(step),1e-8))
                 v *= length/np.linalg.norm(v)
                 if nodes[j-1,1]+v[1]<.046:
                     v[1] = .046-nodes[j-1,1]
@@ -194,7 +199,7 @@ def stream(anchor,sign,length,count,centers,radii,wind):
     return np.array(frames)
 
 
-def accessories(root,q,actor):
+def accessories(root,q,actor,turning=False):
     rig = dict(EXTENDED)
     rig['Head'] = rig['Head'][:2]
     p = forward(root,q,EXTENDED)
@@ -224,7 +229,11 @@ def accessories(root,q,actor):
             capsule(side+'Arm',side+'ForeArm',.124)
             capsule(side+'ForeArm',side+'Hand',.124)
             capsule('Spine','Chest',.202)
-        chain = stream(anchor,sign,step,count,np.stack(centers,1),np.array(radii),wind)
+        turn = None
+        if turning:
+            turn = rot.apply([0,0,-1] if name=='Plume' else [np.sign(offset[0]),0,0])
+            radii = np.array(radii)+(.018 if name=='Plume' else .012)
+        chain = stream(anchor,sign,step,count,np.stack(centers,1),np.array(radii),wind,turn)
         for j in range(count):
             key = name+str(j)
             rig[key] = (parent,offset)

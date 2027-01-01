@@ -191,13 +191,13 @@ def impacts(rods,events=HITS):
     return results
 
 
-def build(folder,generate=motion,events=HITS):
+def build(folder,generate=motion,events=HITS,turning=False):
     folder.mkdir(parents=True,exist_ok=False)
     rods = []
     for actor,name in enumerate('AB'):
         root,q,rod = generate(actor)
         rods.append(rod)
-        rig = accessories(root,q,actor)
+        rig = accessories(root,q,actor,turning=turning)
         np.savez(folder/(name+'.npz'),**forward(root,q,rig))
         with warnings.catch_warnings():
             warnings.filterwarnings('ignore',message='Gimbal lock detected.*')

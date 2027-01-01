@@ -60,14 +60,56 @@ def face(arm,parts,i):
         nodes.active = node
 
 
-def clothes(arm,i):
+def streamers(arm,i):
+    """Tapered ponytail and split coat tails on the six-link simulated chains."""
+    colors = [dye('Hair tips',(.51,.77,.92) if i else (.025,.018,.041)),
+              dye('Highlight',(.84,.94,1) if i else (.117,.081,.167)),
+              dye('Coat',(.105,.30,.54) if i else (.51,.032,.024)),
+              dye('Seam',(.98,.57,.18)),dye('Reverse',(.046,.056,.105))]
+    vertices,polys,slots,weights = [],[],[],{}
+    for prefix in ('Plume','SashL','SashR'):
+        hair = prefix=='Plume'
+        for lock in ([-1,0,1] if hair else [0]):
+            origin = arm.data.bones[prefix+'0'].head_local
+            for row in range(7):
+                w = (.025 if hair else .050)*([.65,1,1,.93,.78,.56,.04][row] if hair else [.74,.85,.98,1,.96,.9,.8][row])
+                start = len(vertices)
+                for k in range(12):
+                    a = k*pi/6
+                    x = w*math.cos(a)+lock*(.014+.004*row)
+                    y = (.020 if hair else .008)*math.sin(a)
+                    z = -row*(.054 if hair else .055)
+                    if hair:
+                        z += abs(lock)*.008*row
+                    elif row==6:
+                        z += .036*abs(math.cos(a))
+                    weights.setdefault(prefix+str(min(5,row)),[]).append(len(vertices))
+                    vertices.append(origin+V((x,y,z)))
+                    if row:
+                        u,v = start+k,start+(k+1)%12
+                        polys.append((u,v,v-12,u-12))
+                        slots.append((1 if k in (2,8) else 0) if hair else
+                                     (3 if k in (0,5,6,11) or row==5 else 2 if k<6 else 4))
+    mesh = bpy.data.meshes.new('Tails')
+    mesh.from_pydata(vertices,[],polys)
+    for mat in colors:
+        mesh.materials.append(mat)
+    for p,idx in zip(mesh.polygons,slots):
+        p.material_index = idx
+        p.use_smooth = True
+    obj = bpy.data.objects.new('Tails'+arm.name,mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    bind(obj,arm,weights)
+
+
+def clothes(arm,i,flow=False):
     suit = bpy.data.objects['Suit'+arm.name]
     bm = bmesh.new()
     bm.from_mesh(suit.data)
     layer = bm.verts.layers.deform.active
     def keep(v):
         name = suit.vertex_groups[next(iter(v[layer].keys()))].name
-        return 'Hand' in name or 'Foot' in name or name.startswith('Sash')
+        return 'Hand' in name or 'Foot' in name or (not flow and name.startswith('Sash'))
     bmesh.ops.delete(bm,geom=[v for v in bm.verts if not keep(v)],context='VERTS')
     bm.to_mesh(suit.data)
     bm.free()
@@ -140,7 +182,7 @@ def clothes(arm,i):
     bind(ob,arm,groups)
 
 
-def outfit(path):
+def outfit(path,flow=False):
     names = ['Face','Hair.L','Hair.R','Eye.L','Eye.R','Sidelock.L','Fringe.L']
     with bpy.data.libraries.load(str(path),link=False) as (src,dst):
         if not set(names)<=set(src.objects):
@@ -149,6 +191,8 @@ def outfit(path):
     parts = dict(zip(names,dst.objects))
     for i,key in enumerate('AB'):
         arm = bpy.data.objects[key]
-        clothes(arm,i)
+        clothes(arm,i,flow)
+        if flow:
+            streamers(arm,i)
         face(arm,parts,i)
     bpy.context.scene.display.shading.color_type = 'TEXTURE'

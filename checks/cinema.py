@@ -16,9 +16,11 @@ from costume import outfit
 s = D.scene
 out = D.dest
 arms = [bpy.data.objects[n] for n in 'AB']
-assert D.fps == 30 and [e['frame'] for e in D.events] == [23,33,65,78,103]
+weight = (D.source/'weight.json').exists()
+expected = [18,27,37,88,105] if weight else [23,33,65,78,103]
+assert D.fps == 30 and [e['frame'] for e in D.events] == expected
 if sys.argv[-2] != 'stock':
-    outfit(Path(sys.argv[-2]).resolve())
+    outfit(Path(sys.argv[-2]).resolve(),flow=weight)
 
 # Zero-based edit positions, one-based input poses. Monotone Hermite ramp.
 knots = [(0,1),(29,9),(39,18),(43,22),(47,23),(61,24.4),(69,30),(71,32),(74,33),
@@ -26,6 +28,15 @@ knots = [(0,1),(29,9),(39,18),(43,22),(47,23),(61,24.4),(69,30),(71,32),(74,33),
          (140,65),(155,66.5),(164,75),(166,77),(170,78),(184,79.5),(198,86),
          (220,94),(241,99),(244,102),(251,103),(275,104.8),(289,112),
          (312,123),(340,142)]
+if weight:
+    knots = [(0,1),(14,9),(19,16),(21,18),(27,19),(35,27),(45,37),
+             (48,40),(57,44),(67,49),(73,52),(84,60),(87,63),(92,68),
+             (111,72),(124,75),(130,81),(134,85),(137,88),(145,89),
+             (157,99),(161,104),(164,105),(173,107),(181,115),
+             (192,126),(201,131),(225,142)]
+master = weight and '--master' in sys.argv
+if master:
+    knots = [(0,1),(141,142)]
 x,y = np.array(knots).T
 v = np.diff(y)/np.diff(x)
 m = np.r_[v[0],2*v[:-1]*v[1:]/(v[:-1]+v[1:]),v[-1]]
@@ -67,7 +78,7 @@ def prepare_interpolation(arm):
 for arm in arms:
     prepare_interpolation(arm)
 
-if '--sample' not in sys.argv:
+if '--sample' not in sys.argv and not master:
     cinema_check.check(10,out/'source_check.json')
     s.frame_set(1)
     bpy.ops.object.select_all(action='DESELECT')
@@ -156,6 +167,17 @@ shots = [
  (192,'Rise',(-4.3,1.9,-.79),(-4.45,-.35,-.88),(0,-.12,1.05),(0,-.13,1.25),28,26,.03),
  (239,'Break',(-2.72,-.9,.35),(-2.34,.57,-.31),(0,-.1,1.60),(0,-.25,1.33),30,36,-.045),
  (278,'Settle',(-3.1,-1.7,.2),(-5.27,1.5,1.55),(0,-.34,1.14),(0,-.54,.96),27,34,0)]
+if weight:
+    shots = [
+        (0,'Lunge',(-3.9,-1.8,-.63),(-3.52,.38,-.48),(0,.18,.87),(0,0,1.01),25,26,-.02),
+        (29,'Hammer',(-2.86,1.29,.38),(-2.92,.18,.04),(0,0,1.28),(0,0,1.17),29,30,.04),
+        (50,'Lock',(-2.33,-1.11,.08),(-1.91,-.42,-.20),(-.1,0,1.32),(-.1,0,1.14),41,41,-.045),
+        (75,'Vault',(-4.28,.8,-.62),(-4.5,-1.62,-.87),(0,.13,1.03),(0,.18,1.24),26,25,.018),
+        (128,'Brace',(-3.52,-1.4,-.57),(-3.65,.38,-.51),(0,.14,.95),(0,.05,1.02),26,26,-.04),
+        (153,'Break',(-2.96,1.39,.73),(-2.86,.3,.12),(0,.03,1.06),(0,-.14,1.28),31,34,.06),
+        (176,'Stumble',(-3.89,-.7,.01),(-4.78,1.6,1.01),(0,-.23,.91),(0,-.43,.94),26,32,0)]
+if master:
+    shots = [(0,'Study',(-5,0,.25),(-5,0,.25),(0,-.18,1.23),(0,-.18,1.23),28,28,0)]
 cams = []
 for k,(start,name,a,b,c,d,L,R,roll) in enumerate(shots):
     cam = bpy.data.objects.new(name,bpy.data.cameras.new(name))
@@ -166,7 +188,9 @@ for k,(start,name,a,b,c,d,L,R,roll) in enumerate(shots):
     for f in range(start,end):
         w = (f-start)/(end-start)
         w = .45*w+.55*w*w*(3-2*w)
-        pulse = sum(exp(-.53*(f+1-h))*cos(2.4*(f+1-h)) for h in hits+[at(41)] if h<=f+1)
+        pulse = sum(exp(-.53*(f+1-h))*cos(2.4*(f+1-h)) for h in hits+([at(81),at(126)] if weight else [at(41)]) if h<=f+1)
+        if master:
+            pulse = 0.
         target = V(c).lerp(V(d),w)+V((0,.012,.032))*pulse
         eye = V(a).lerp(V(b),w)*(1+.024*pulse)
         cam.location = target+eye
@@ -178,7 +202,8 @@ for k,(start,name,a,b,c,d,L,R,roll) in enumerate(shots):
         cams.append(cam)
 
 (out/'timeline.json').write_text(json.dumps(dict(fps=30,source=time.tolist(),hits=hits,
-    kick=at(41),shots=[[r[0]+1,r[1]] for r in shots]),indent=2))
+    **(dict(landings=[at(81),at(126)],bind=[at(37),at(52)]) if weight else dict(kick=at(41))),
+    shots=[[r[0]+1,r[1]] for r in shots]),indent=2))
 s.render.resolution_x = 1440
 s.render.resolution_y = 640
 s.render.resolution_percentage = 100
@@ -190,7 +215,11 @@ s.camera = cams[0]
 if '--sample' not in sys.argv:
     bpy.ops.wm.save_as_mainfile(filepath=str(out/'Cinema.blend'))
     cinema_check.check()
-for f in ([1,28,33,46,48,70,75,100,139,141,168,171,218,250,252,324] if '--sample' in sys.argv else range(1,n+1)):
+sample = ([1,16,22,36,46,56,68,82,92,102,112,120,129,134,138,165,181,194,220] if weight else
+          [1,28,33,46,48,70,75,100,139,141,168,171,218,250,252,324])
+if master:
+    sample = [1,18,37,51,63,72,81,88,105,115,126,142]
+for f in (sample if '--sample' in sys.argv else range(1,n+1)):
     s.frame_set(f)
     s.camera = cams[f-1]
     s.render.filepath = str(out/'frames'/('%04d.jpg'%f))

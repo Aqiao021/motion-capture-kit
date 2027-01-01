@@ -170,7 +170,7 @@ for i,name in enumerate('AB'):
                 x = .054*sign
                 shell(hand,(x,-.03,.006),(.012,.012,.123),black,.37,2)
                 shell(hand,(x,-.03,.11),(.035,.035,.013),yellow,.37,2)
-                if (folder/'kick.json').exists():
+                if ((folder/'kick.json').exists() or (folder/'weight.json').exists()):
                     # Double-edged faceted blade in the grip bone's rest space.
                     shell(hand,(x,-.03,.11),(.058,.018,.016),alloy,.5,2)
                     shell(hand,(x,-.03,-.118),(.021,.02,.026),yellow,.54,2)
@@ -214,7 +214,7 @@ for i,name in enumerate('AB'):
             for j in range(6):
                 bone = prefix+str(j)
                 w = (.032 if hair else .033)*(1-.1*j if hair else (.52 if j==0 else 1-.035*j))
-                if not hair and (folder/'kick.json').exists():
+                if not hair and ((folder/'kick.json').exists() or (folder/'weight.json').exists()):
                     w *= .70
                 shell(bone,(0,-length*.48,0),(.013 if hair else .007,length*.61,w),
                       alloy if hair else (yellow if j==4 else color),.48)
@@ -389,7 +389,9 @@ if '--sample' in sys.argv:
         frames = (13,25,28,33,47,60,81,88,110,125)
     elif strike:
         frames = (11,21,23,35,41,65,69,98,103,111)
-    if (folder/'kick.json').exists():
+    if (folder/'weight.json').exists():
+        frames = (18,27,37,44,49,71,81,88,105,126)
+    elif (folder/'kick.json').exists():
         frames = (23,32,36,38,40,41,44,48,65,103)
     for j,f in enumerate(frames):
         s.frame_set(1+4*(f-1) if evade else f)
@@ -407,4 +409,5 @@ else:
             bpy.ops.render.render(write_still=True)
     else:
         s.render.filepath = str(folder/'view')+'/'
-        bpy.ops.render.render(animation=True)
+        if '--no-preview' not in sys.argv:
+            bpy.ops.render.render(animation=True)
