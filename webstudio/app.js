@@ -1,3 +1,4 @@
+import {projection} from './projection.js';
 import {dress,refine,simulate} from './drape.js';
 import * as T from 'three';
 import {parseModel,autoRig,addFingers} from './fit.js';
@@ -61,6 +62,7 @@ new ResizeObserver(()=>{
 
 const world=b=>b.getWorldPosition(new V()), rotation=b=>b.getWorldQuaternion(new Q());
 function clearMotion(){
+  $('metric').textContent='等待视频与角色';$('worst').disabled=true;$('worst').textContent='查看最大偏差';
   mixer?.stopAllAction();mixer=null;clip=null;
   if(rig) for(const item of [...rig.links,...rig.cloth]){
     item.b.position.copy(item.pos);item.b.quaternion.copy(item.local);
@@ -221,7 +223,7 @@ function pinLeg({upper,lower,foot,a,b},goal){
   }
   foot.quaternion.copy(rotation(foot.parent).invert().multiply(rig.links.find(l=>l.b===foot).offset));
 }
-for(const id of ['detail','flow','collide'])$(id).onchange=()=>{video.pause();bake();update()};
+for(const id of ['detail','flow','collide','align'])$(id).onchange=()=>{video.pause();bake();update()};
 $('plant').onchange=()=>{if($('plant').checked)$('travel').checked=false;bake();update()};
 $('travel').onchange=()=>{if($('travel').checked){$('plant').checked=false;bake();update()}};
 // Bake in hierarchy order. Offsets account for A-pose arms and bone roll.
@@ -231,6 +233,7 @@ function bake(){
   const {links,root,base,scale,byName,sole}=rig;
   const detail=$('detail').checked;
   const flow=Number($('flow').value);
+  const comparison=projection(take,video.videoWidth/video.videoHeight,$('align').checked,$('plant').checked);
   let contacts=0;
   const state={},clothState={},all=[...links,...rig.cloth];
   const times=take.root.map((_,i)=>i/take.report.fps);
@@ -305,10 +308,16 @@ function bake(){
         if(delta>1.12)hand.quaternion.slerp(rest,1-1.12/delta);
       }
     }
+    comparison.solve(byName,i);
     if(flow&&rig.cloth.length)contacts+=simulate(byName,rig.cloth,clothState,flow,$('collide').checked);
     all.forEach(({b},j)=>values[j].push(...b.quaternion.toArray()));
     positions.push(...root.position.toArray());
   }
+  const result=comparison.report();
+  $('metric').textContent=result?'画面方向误差 · 中位数 '+result.median.toFixed(1)+'°　P90 '+result.p90.toFixed(1)+'°　共 '+result.count+' 次对照':'无可用对照';
+  $('worst').disabled=!result;
+  $('worst').textContent=result?'定位偏差 · '+result.worst.joint+' '+result.worst.error.toFixed(1)+'°':'无对照';
+  $('worst').onclick=()=>{video.pause();video.currentTime=result.worst.time};
   $('collisions').textContent=flow&&rig.cloth.length&&$('collide').checked?'衣片约束修正 '+contacts+' 次':'';
   const tracks=all.map(({b},i)=>new T.QuaternionKeyframeTrack(b.uuid+'.quaternion',times,values[i]));
   tracks.push(new T.VectorKeyframeTrack(root.uuid+'.position',times,positions));
