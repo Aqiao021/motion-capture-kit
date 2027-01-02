@@ -9,7 +9,7 @@ globalThis.ProgressEvent=class{};
 globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});
 const {GLTFLoader}=await import('../webstudio/assets/three/examples/jsm/loaders/GLTFLoader.js');
 const {fighter}=await import('../webstudio/fighter.js');
-const {Duel,drills,drillInput}=await import('../webstudio/combat.mjs');
+const {Duel,drills,drillInput,footworkInput,FOOTWORK_TICKS}=await import('../webstudio/combat.mjs');
 const rigs=[];
 for(const k of ['hero','rival']){
  const buffer=fs.readFileSync('webstudio/assets/'+k+'.glb');
@@ -53,4 +53,23 @@ for(const [i,[skill,gap,total]] of drills.entries()){
  }
  console.log(skill,hits);
  if(hits.join()!=expected[i].join())throw Error(skill);
+}
+
+
+{
+ const g=new Duel(),[a,b]=g.p;
+ a.x=-1.175;b.x=1.175;
+ g.pose=f=>rigs[g.p.indexOf(f)].pose(f);
+ const last=new Map();let drift=0,miss=0,turn=0,planted=0,hits=[];
+ for(let t=0;t<FOOTWORK_TICKS;t++){
+  footworkInput(g,t);g.tick();hits.push(...g.events.filter(e=>e.damage));
+  for(const [j,f] of g.p.entries())for(const [i,foot] of f.feet.entries()){
+   const k=j+':'+i,prior=last.get(k),d=(u,v)=>Math.hypot(...u.map((x,n)=>x-v[n]));
+   if(foot.planted&&prior?.planted){drift=Math.max(drift,d(foot.solved,prior.solved));turn=Math.max(turn,Math.abs(foot.yaw-prior.yaw));planted++}
+   if(foot.planted)miss=Math.max(miss,d(foot.solved,foot.point));
+   last.set(k,foot);
+  }
+ }
+ console.log('Real-model planar duel:',hits.map(e=>[e.from,e.damage]),'planted',planted,'drift',drift,'IK error',miss,'yaw drift',turn);
+ if(!hits.some(e=>e.from===0)||!hits.some(e=>e.from===1)||planted<400||drift>.003||miss>.003||turn>1e-5)throw Error('planar duel rig verification failed');
 }

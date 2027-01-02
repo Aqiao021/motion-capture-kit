@@ -20,3 +20,19 @@ jobs:
       - name: Check desktop bootstrap, solver, video and preview data
         shell: cmd
         run: call start.cmd --check
+
+  combat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check planar movement, weapon collision and camera math
+        run: |
+          node checks/test-combat.mjs
+          node checks/test-arts-live.mjs
+          node checks/test-disarm.mjs
+          node checks/test-footwork.mjs
+          node checks/test-cinema.mjs
+          node checks/test-view-camera.mjs

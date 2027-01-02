@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {Duel,opponent,phase,drills,drillInput,weaponCount,canUse} from './combat.mjs';
-import {arts,volley,shield,altitude,cutting,cinema,ramp,closest} from './techniques.mjs';
+import {Duel,opponent,phase,drills,drillInput,weaponCount,canUse,footworkInput,FOOTWORK_TICKS} from './combat.mjs';
+import {arts,volley,shield,altitude,cutting,cinema,ramp,closest,gapBetween,depth} from './techniques.mjs';
 import {sampleReplay,replayShot,contactCue,impactKick} from './replay.mjs';
 import {makeView,viewPosition,rotateView,panView,zoomView,walkView,viewKeys} from './view-camera.mjs';
 import {fighter,syncWeapons} from './fighter.js';
@@ -33,13 +33,13 @@ for(let i=0;i<3;i++){
  path.lineTo(43,-4);
  shape(new T.ShapeGeometry(path),[0xb5c6c4,0x7c9aa3,0x4d707c][i],0,0,-10+i*2);
 }
-for(let n=-7;n<=10;n++)box(0,-.042,n*.32,28,.08,.317,n%2?0x495b66:0x50626d);
-for(let n=-28;n<=28;n++)box(n*.5,.23,-2,.047,.46,.055,0x343841);
-box(0,.46,-2,28,.065,.086,0x402e31);box(0,.5,-2,28,.018,.075,0xd2ac6e);
+for(let n=-15;n<=15;n++)box(0,-.042,n*.32,28,.08,.317,n%2?0x495b66:0x50626d);
+for(let n=-28;n<=28;n++)box(n*.5,.23,-4.7,.047,.46,.055,0x343841);
+box(0,.46,-4.7,28,.065,.086,0x402e31);box(0,.5,-4.7,28,.018,.075,0xd2ac6e);
 for(const x of [-6,-3,3,6]){
- box(x,.74,-2,.053,1.48,.065,0x392e34);
- box(x,1.44,-2,.19,.34,.19,0xffcc83);
- for(const y of [1.25,1.63])box(x,y,-2,.26,.05,.26,0x392d31);
+ box(x,.74,-4.7,.053,1.48,.065,0x392e34);
+ box(x,1.44,-4.7,.19,.34,.19,0xffcc83);
+ for(const y of [1.25,1.63])box(x,y,-4.7,.26,.05,.26,0x392d31);
 }
 shape(new T.RingGeometry(1.72,1.733,96),0xd7b573,0,.002,0).rotation.x=-Math.PI/2;
 const shadows=[0,1].map(()=>{
@@ -47,12 +47,12 @@ const shadows=[0,1].map(()=>{
  o.rotation.x=-Math.PI/2;o.scale.y=.48;o.material.transparent=true;o.material.opacity=.5;return o;
 });
 const rigs=[],trails=[],sparks=[];
-let singleExercise=false,exercise=-1,game,running=false,demo=false,timer=0,shake=0,msg=0,step=0,ready=false;
+let footwork=false,singleExercise=false,exercise=-1,game,running=false,demo=false,timer=0,shake=0,msg=0,step=0,ready=false;
 let library=null,reel=null,reelFrame=0,reelPoses=[],reelIndex=-1,reelHold=0;
 let lastImpact=-100,impactStrength=0,audioContext=null;
 const held=new Set(),buttons=new Map(),freeKeys=new Set();
 let free=null,pointer=null;
-const pad=[['a','A','后退'],['d','D','前进'],['j','J','轻击','light'],['k','K','重击','heavy'],
+const pad=[['w','W','向前'],['s','S','向后'],['a','A','向左'],['d','D','向右'],['j','J','轻击','light'],['k','K','重击','heavy'],
  ['q','Q','瞬斩','draw'],['i','I','格挡'],[' ','空格','侧闪','evade'],['p','P','暂停']];
 const skillKeys=['myriad','echo','catch','draw','ward'],skillButtons=['1','3','4','5','6'];
 skillKeys.forEach((id,i)=>pad.push([skillButtons[i],skillButtons[i],arts[id].name,id]));
@@ -114,7 +114,7 @@ function effects(f,i){
  const radius=shield(f),fx=aura[i];
  fx.rings.forEach((ring,j)=>{
   ring.visible=radius>0;
-  ring.position.set(f.x,1.08,0);ring.scale.setScalar(radius);
+  ring.position.set(f.x,1.08,depth(f));ring.scale.setScalar(radius);
   ring.rotation.set(.45*j,f.t*.045+j*.83,j*.7);
  });
  if(fx.last!==f){fx.last=f;fx.landTimes.clear()}
@@ -150,12 +150,12 @@ function clearKeys(){held.clear();for(const b of buttons.values())b.classList.re
 function pause(){
  $('status').textContent='暂停';running=false;clearKeys();notify('已暂停 · 按 P 继续',0);
 }
-function reset(show=false,index=-1,only=false){
+function reset(show=false,index=-1,only=false,roam=false){
  if(!ready)return;
- clearKeys();fade(true);reel=null;reelHold=0;lastImpact=-100;game=new Duel();step=0;timer=0;shake=0;exercise=index;singleExercise=only;demo=show;running=show;
+ clearKeys();fade(true);reel=null;reelHold=0;lastImpact=-100;game=new Duel();step=0;timer=0;shake=0;exercise=index;singleExercise=only;demo=show;footwork=roam;running=show;
  for(const fx of [...trails,...sparks]){world.remove(fx);fx.geometry.dispose();fx.material.dispose()}
  trails.length=sparks.length=0;
- const gap=index>=0?drills[index][1]:1.56;
+ const gap=roam?2.35:index>=0?drills[index][1]:1.56;
  game.p[0].x=-gap/2;game.p[1].x=gap/2;
  game.pose=f=>rigs[game.p.indexOf(f)].pose(f);
  for(const [j,f] of game.p.entries()){
@@ -164,10 +164,11 @@ function reset(show=false,index=-1,only=false){
  }
  syncWeapons(rigs,game.p);
  $('libraryDemo').textContent='动作库演练';
- $('demo').textContent=demo?'退出演示':'招式演示';
+ $('demo').textContent=demo&&!footwork?'退出演示':'招式演示';
+ $('footwork').textContent=footwork?'重演走位':'走位交锋演示';
  $('artsDemo').textContent=index>=0&&!only?'下一招':'五招演示';
  $('disarmDemo').textContent=only?'重演夺剑':'夺剑反杀';
- if(index>=0)notify(only?'接刃 · 夺剑 · 双剑反击':arts[drills[index][0]].name,25);else notify(show?'横斩 · 回锋 · 破势':'按 J 起手',show?14:0);hud();
+ if(index>=0)notify(only?'接刃 · 夺剑 · 双剑反击':arts[drills[index][0]].name,25);else notify(roam?'环绕试探 · 贴身进攻 · 拉开再战':show?'横斩 · 回锋 · 破势':'WASD 走位 · J 起手',show?30:0);hud();
 }
 function down(k){
  if(!ready)return;
@@ -178,9 +179,9 @@ function down(k){
  if(demo){
   if(reel)reset(); // authored replay has no live combat state
   else{
-   demo=false;exercise=-1;singleExercise=false;clearKeys();
-   for(const f of game.p){f.move=0;f.guard=false}
-   $('artsDemo').textContent='五招演示';$('disarmDemo').textContent='夺剑反杀';$('demo').textContent='招式演示';
+   demo=false;exercise=-1;singleExercise=false;footwork=false;clearKeys();
+   for(const f of game.p){f.move=f.moveZ=0;f.guard=false}
+   $('artsDemo').textContent='五招演示';$('disarmDemo').textContent='夺剑反杀';$('demo').textContent='招式演示';$('footwork').textContent='走位交锋演示';
    notify('已接管当前战斗',24);
   }
  }
@@ -203,7 +204,7 @@ for(const [k,key,label] of pad){
 }
 function focusView(){
  if(!ready||!free)return;
- const centers=reel?reelPoses.map(p=>p.p.Hips):game.p.map(f=>[f.x,1,f.depth||0]);
+ const centers=reel?reelPoses.map(p=>p.p.Hips):game.p.map(f=>[f.x,1,f.depth??depth(f)]);
  if(!centers.length)return;
  free.target=[centers.reduce((x,p)=>x+p[0],0)/centers.length,1.05,centers.reduce((x,p)=>x+p[2],0)/centers.length];
 }
@@ -238,14 +239,16 @@ window.onkeydown=e=>{
  if(free&&(viewKeys.has(k)||k==='home'||k==='escape')){
   e.preventDefault();if(k==='home')focusView();else if(k==='escape')toggleView();else freeKeys.add(k);return;
  }
- if(buttons.has(k)||k==='r'){e.preventDefault();if(!e.repeat)down(k)}
+ const moveKey=({arrowup:'w',arrowdown:'s',arrowleft:'a',arrowright:'d'})[k]||k;
+ if(buttons.has(moveKey)||moveKey==='r'){e.preventDefault();if(!e.repeat)down(moveKey)}
 };
-window.onkeyup=e=>{freeKeys.delete(e.key.toLowerCase());up(e.key.toLowerCase())};
+window.onkeyup=e=>{const k=e.key.toLowerCase();freeKeys.delete(k);up(({arrowup:'w',arrowdown:'s',arrowleft:'a',arrowright:'d'})[k]||k)};
 window.onblur=()=>{freeKeys.clear();pointer=null;if(running&&!game.over)pause();else clearKeys()};
 $('mode').onchange=()=>{$('mode').blur();reset()};
 $('swap').onclick=()=>{if(ready){rigs.reverse();reset()}};
 $('restart').onclick=()=>reset();
-$('demo').onclick=()=>{unlockSound();reset(!demo)};
+$('demo').onclick=()=>{unlockSound();reset(!demo||footwork)};
+$('footwork').onclick=()=>{unlockSound();reset(true,-1,false,true)};
 $('libraryDemo').onclick=()=>{if(ready)startReel(reel?reelIndex+1:Number($('libraryClip').value)||0)};
 $('libraryClip').onchange=()=>{if(ready){$('libraryClip').blur();startReel(Number($('libraryClip').value))}};
 $('sound').onchange=unlockSound;
@@ -268,9 +271,9 @@ function hud(){
  for(const [k,key,label] of [['j','J',names[weaponCount(a)]],['k','K',heavies[weaponCount(a)]]]){
   const b=buttons.get(k),v='<b>'+key+'</b>'+label;if(b.innerHTML!==v)b.innerHTML=v;
  }
- $('status').textContent=demo?'招式演示':a.combo>1?a.combo+' 连击':running?'对练中':'待命';
+ $('status').textContent=demo?(footwork?'走位交锋':'招式演示'):a.combo>1?a.combo+' 连击':running?'对练中':'待命';
  $('hint').textContent=game.over?'按 R 再战':demo?(singleExercise?'按 J / K 接管当前战斗 · 已夺剑时直接使用双剑':'按任一招式键接管当前战斗'):
-   (a.confirm?'命中 · 可衔接下一招':'间距 '+(game.p[1].x-a.x).toFixed(2)+' m')+'　|　'+
+   (a.confirm?'命中 · 可衔接下一招':'间距 '+gapBetween(a,game.p[1]).toFixed(2)+' m')+'　|　'+
    (a.cd?'瞬斩 '+(a.cd/60).toFixed(1)+' s':'瞬斩就绪')+'　|　'+(a.queue.length?'已预输入 '+a.queue.length+' 招':'体力 '+Math.floor(a.qi));
 }
 function unlockSound(){
@@ -376,12 +379,15 @@ function update(){
  if(exercise>=0){
   if(step>=drills[exercise][2]){reset(true,singleExercise?exercise:(exercise+1)%drills.length,singleExercise);return}
   drillInput(game,exercise,step);
+ }else if(footwork){
+  if(step>=FOOTWORK_TICKS||game.over){reset(true,-1,false,true);return}
+  footworkInput(game,step);
  }else if(demo){
   if(sequence[step])game.input(0,sequence[step]);
   if(step===186)game.input(1,'heavy');
-  b.move=step>161&&step<186&&b.x-a.x>1.35?-1:0;a.guard=step>=210&&step<225;
+  b.move=step>161&&step<186&&b.x-a.x>1.35?-1:0;b.moveZ=0;a.guard=step>=210&&step<225;
  }else{
-  a.move=Number(held.has('d'))-Number(held.has('a'));a.guard=held.has('i');
+  a.move=Number(held.has('d'))-Number(held.has('a'));a.moveZ=Number(held.has('s'))-Number(held.has('w'));a.guard=held.has('i');
   opponent(game,$('mode').value);
  }
  step++;
@@ -390,7 +396,7 @@ function update(){
  game.tick();syncWeapons(rigs,game.p);if(!heldFrame)fade();
  for(const e of game.events)feedback(e);
  for(const [i,f] of game.p.entries()){
-  const rig=rigs[i];shadows[i].position.x=f.x;
+  const rig=rigs[i];shadows[i].position.x=rig.group.position.x;shadows[i].position.z=rig.group.position.z;
   effects(f,i);
   if(!heldFrame&&f.state==='echo'&&[7,11,22,26,37,41].includes(f.t))snapshot(rig);
   // Both blades leave their own swept ribbons, using the corresponding weapon identity.
@@ -405,7 +411,7 @@ function update(){
    g.setIndex([0,1,2,0,2,3]);
    const o=shape(g,id?0xffc073:0x91faff,0,0,0);o.material.transparent=true;o.material.depthWrite=false;o.life=8;trails.push(o);
   }
-  rig.light.intensity=f.flash*.24;rig.light.position.set(f.x,1.2,.5);
+  rig.light.intensity=f.flash*.24;rig.light.position.set(f.x,1.2,depth(f)+.5);
  }
  decayEffects();
  if(game.over&&game.p.some(f=>f.t>=45&&f.state==='ko'))running=false;
@@ -483,6 +489,6 @@ async function load(){
   r.label=display;r.light=new T.PointLight(0xffa05b,0,2);
   world.add(r.group,r.sword,r.light);rigs.push(r);
  }
- camera.position.set(.16,1.55,5);ready=true;reset();renderer.setAnimationLoop(render);
+ camera.position.set(.16,1.55,5);ready=true;reset(true,-1,false,true);renderer.setAnimationLoop(render);
 }
 load().catch(e=>{notify('角色未载入');$('hint').textContent='请使用含战斗绑定模型的本地包 · '+e.message})

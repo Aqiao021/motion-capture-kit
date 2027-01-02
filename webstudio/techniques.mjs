@@ -15,6 +15,20 @@ export function altitude(f){
 export function shield(f){
  return f.state==='ward'?.92*ramp(f.t,0,5)*(1-ramp(f.t,75,85)):0;
 }
+// XZ ground-plane transform, shared by simulation, effects and rig poses.
+// +Z is forward and +X is the fighter's local left. dir retains only identity.
+export const heading=f=>f.yaw??f.dir*Math.PI/2;
+export const depth=f=>f.z??0;
+export const gapBetween=(a,b)=>Math.hypot(a.x-b.x,depth(a)-depth(b));
+export const angleDelta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+export function groundVector(f,x,z){
+ const y=heading(f),a=Math.sin(y),b=Math.cos(y);
+ return [x*b+z*a,-x*a+z*b];
+}
+export function worldPoint(f,x,y,z){
+ const [dx,dz]=groundVector(f,x,z);
+ return [f.x+dx,y,depth(f)+dz];
+}
 // Four independently released rings. The same continuous path drives rendering and CCD.
 export function volley(f,i){
  const wave=Math.floor(i/6),slot=i%6,t=f.t,launch=26+wave*7;
@@ -28,21 +42,21 @@ export function volley(f,i){
  const pulse=.065*Math.sin(orbitTime*.19+i*.73);
  const z=(r+pulse*(1-u))*Math.sin(angle)+.27*Math.sin(Math.PI*u)*Math.sin(phase);
  const y=1.38+r*Math.cos(angle)+wave*.095*(1-ramp(u,0,.5))+.27*Math.sin(Math.PI*u);
- const x=f.x+f.dir*(-.67-wave*.15+u*(5.95+wave*.15)+.08*Math.sin(angle)*(1-u));
+ const x=-.67-wave*.15+u*(5.95+wave*.15)+.08*Math.sin(angle)*(1-u);
  // The blade pitches and yaws while floating, then rotates into the outgoing trajectory.
  const align=ramp(t,launch-5,launch+6);
  const yaw=(1-align)*(.32*Math.sin(angle+.6)) + align*.11*Math.sin(phase)*(1-u);
  const pitch=(1-align)*(.65+.30*Math.sin(angle)) - align*.12*Math.sin(Math.PI*u);
  const len=.72;
- return [[x,y,z],[x+f.dir*len*Math.cos(pitch)*Math.cos(yaw),y+len*Math.sin(pitch),z+len*Math.cos(pitch)*Math.sin(yaw)]];
+ return [worldPoint(f,-f.dir*z,y,x),worldPoint(f,-f.dir*(z+len*Math.cos(pitch)*Math.sin(yaw)),y+len*Math.sin(pitch),x+len*Math.cos(pitch)*Math.cos(yaw))];
 }
 // Camera cues use simulation time. Dramatic angles are reserved for demo or optional cinema mode.
 export function cinema(fighters,aspect,enabled=true){
- const [a,b]=fighters,gap=b.x-a.x,mid=(a.x+b.x)/2;
+ const [a,b]=fighters,gap=gapBetween(a,b),mid=(a.x+b.x)/2,midZ=(depth(a)+depth(b))/2;
  const air=Math.max(altitude(a),altitude(b));
  const broad=Math.max(4.95+air*2.15,(gap+2.67)*2/aspect);
  const f=fighters.find(p=>p.state==='myriad')||fighters.find(p=>['draw','echo','ride','catch','ward','bind','twin','twinHeavy','palm','palmHeavy','heavy','slash','back','thrust'].includes(p.state));
- let focusX=mid,focusY=1+air*.45,focusZ=0,distance=broad,yaw=0,lift=.55,rate=1,fov=29;
+ let focusX=mid,focusY=1+air*.45,focusZ=midZ,distance=broad,yaw=0,lift=.55,rate=1,fov=29;
  if(enabled&&f){
   const t=f.t,s=f.state,total=arts[s]?.total||({bind:34,twin:46,twinHeavy:58,palm:31,palmHeavy:44,slash:30,back:29,thrust:34}[s]||54);
   const envelope=ramp(t,0,13)*(1-ramp(t,total-14,total));
@@ -58,7 +72,7 @@ export function cinema(fighters,aspect,enabled=true){
   }else if(s==='bind'){
    const close=ramp(t,0,9)*(1-ramp(t,20,31)),release=ramp(t,18,27)*(1-ramp(t,28,34));
    focusX+=((f.grapple?.axis?.[0]?.[0]??mid)-mid)*.65*close;
-   focusZ=(f.grapple?.axis?.[0]?.[2]||0)*.72*close;
+   focusZ+=((f.grapple?.axis?.[0]?.[2]??midZ)-midZ)*.72*close;
    focusY+=.13*close;distance=broad*(1-.34*close+.13*release);
    fov=29-6*close+5*release;yaw=-f.dir*.35*close;
    lift=.55-.34*close;rate=1-.37*close;
@@ -84,6 +98,9 @@ export function cinema(fighters,aspect,enabled=true){
   }
  }
  // Offset on the near side of the fight, preserving left/right orientation.
+ // Raise and widen the camera when the actors separate in depth; no hard side switch.
+ const dz=Math.abs(depth(a)-depth(b)),overlap=dz/Math.max(.85,gap);
+ lift+=.9*overlap;distance=Math.max(distance,4.3+dz*.8);
  return {target:[focusX,focusY,focusZ],position:[focusX+Math.sin(yaw)*distance,focusY+lift,focusZ+Math.cos(yaw)*distance],rate,fov};
 }
 export const cutIndex=t=>Math.floor((t-9)/15);

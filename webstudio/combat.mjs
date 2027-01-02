@@ -1,4 +1,4 @@
-import {arts,active,artPose,altitude,shield,volley,cutting,cutIndex,sweep,edge,closest} from './techniques.mjs';
+import {arts,active,artPose,altitude,shield,volley,cutting,cutIndex,sweep,edge,closest,heading,depth,gapBetween,angleDelta,groundVector,worldPoint} from './techniques.mjs';
 // One deterministic 60 Hz duel. Distances in metres, each fighter faces local +Z.
 export const moves={
  slash:{name:'横斩',start:9,end:16,total:30,damage:9,cost:7,step:.25,stun:21,push:.13},
@@ -14,12 +14,24 @@ export const moves={
 export const labels={bind:'锁腕夺剑',pinned:'手腕被制',idle:'待机',walk:'走位',guard:'格挡',evade:'侧闪',stun:'受击',break:'破防',recoil:'反震',ko:'倒地'};
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 export function ease(t,a,b){const v=clamp((t-a)/(b-a));return v*v*(3-2*v)}
-const fighter=d=>({dir:d,x:-d*1.02,hp:100,qi:100,state:'idle',t:0,limit:0,push:0,
- queue:[],cool:{},landed:new Set(),guard:false,move:0,combo:0,chain:0,confirm:false,spent:false,cd:0,gait:0,flash:0,weapons:[d===1?0:1,null],grapple:null});
+const fighter=d=>({dir:d,x:-d*1.02,z:0,yaw:d*Math.PI/2,hp:100,qi:100,state:'idle',t:0,limit:0,push:0,
+ queue:[],cool:{},landed:new Set(),guard:false,move:0,moveZ:0,dx:0,dz:0,combo:0,chain:0,confirm:false,spent:false,cd:0,gait:0,flash:0,weapons:[d===1?0:1,null],grapple:null});
 export const weaponCount=f=>f.weapons.filter(id=>id!==null).length;
 export const dual=f=>f.weapons[0]!==null&&f.weapons[1]!==null;
 export const canUse=(f,key)=>key!=='ride'&&(key==='ward'||(f.weapons[0]!==null&&(key!=='catch'||f.weapons[1]===null)));
 const neutral=f=>['walk','idle'].includes(f.state);
+const forwardBy=(f,d)=>{const [dx,dz]=groundVector(f,0,d);f.x+=dx;f.z+=dz};
+const awayFrom=(f,other)=>{
+ const dx=f.x-other.x,dz=depth(f)-depth(other),n=Math.hypot(dx,dz);
+ return n>1e-5?[dx/n,dz/n]:groundVector(f,0,-1);
+};
+const faceTarget=(f,target)=>{
+ if(!neutral(f)&&f.state!=='guard')return;
+ const dx=target.x-f.x,dz=depth(target)-depth(f);
+ if(Math.hypot(dx,dz)<1e-5)return;
+ const delta=angleDelta(heading(f),Math.atan2(dx,dz));
+ f.yaw+=clamp(delta,-.115,.115);
+};
 const invincible=f=>f.state==='evade'&&f.t>=2&&f.t<=15;
 export function phase(f){
  const m=moves[f.state];
@@ -75,12 +87,24 @@ export function bladePose(f){
    az=6+w*(7-108*arc);el=53+w*(-53+arc*18);twist=-15-arc*w*50;
    drop+=w*.105;
   }
- }else if(neutral(f)){const breath=Math.sin(t*.10);az=-32+2.4*breath;el=63+1.8*breath;y+=.009*breath
+ }else if(neutral(f)){
+  const breath=Math.sin(t*.10);az=-32+2.4*breath;el=63+1.8*breath;y+=.009*breath;
+  if(s==='walk'){
+   const [rx,rz]=groundVector(f,1,0),[fx,fz]=groundVector(f,0,1);
+   const lateral=clamp(((f.dx||0)*rx+(f.dz||0)*rz)/.047,-1,1);
+   const forward=clamp(((f.dx||0)*fx+(f.dz||0)*fz)/.047,-1,1);
+   const gait=Math.sin(f.gait);
+   lean+=forward*6;twist+=7*lateral+5*gait;drop+=.025+.018*Math.abs(gait);
+   y+=.022*gait;z+=.04*gait;
+  }
  }else if(s==='guard'){
   x=f.high?.01:-.045;y=.96;z=.36;az=85;el=f.high?81:54;drop=.12;twist=19;
  }else if(s==='evade'){
   const w=ease(t,0,6)*(1-ease(t,15,26));
-  side=.49*w;drop+=w*.21;twist-=w*67;lean+=w*22;az-=w*55;
+  const [lx,lz]=groundVector(f,1,0);
+  const lateral=f.evadeDir?f.evadeDir[0]*lx+f.evadeDir[1]*lz:1;
+  const sign=lateral<0?-1:1;
+  side=(f.evadeDir ? .13 : .49)*lateral*w;drop+=w*.21;twist-=w*67*sign;lean+=w*22;az-=w*55*sign;
  }else if(['stun','break','recoil','ko'].includes(s)){
   const w=ease(t,0,4)*(s==='ko'?1:1-ease(t,5,f.limit));
   lean-=w*(s==='break'?44:27);twist+=w*37;drop+=w*.14;y+=.29*w;el+=49*w;
@@ -109,9 +133,10 @@ function dualTwist(f){
  return v;
 }
 function axisFromPose(f,p,len){
- const d=f.dir,a=p.az*Math.PI/180,b=p.el*Math.PI/180;
- const h=[f.x+d*p.z,p.y+altitude(f),-d*(p.x+(p.side||0))];
- const v=[d*Math.cos(a)*Math.cos(b),Math.sin(b),-d*Math.sin(a)*Math.cos(b)];
+ const a=p.az*Math.PI/180,b=p.el*Math.PI/180;
+ const h=worldPoint(f,p.x+(p.side||0),p.y+altitude(f),p.z);
+ const [vx,vz]=groundVector(f,Math.sin(a)*Math.cos(b),Math.cos(a)*Math.cos(b));
+ const v=[vx,Math.sin(b),vz];
  return [h,h.map((x,i)=>x+v[i]*len)];
 }
 export function sword(f){
@@ -132,8 +157,8 @@ function strikeSegments(f){
  return [{old:f.previous,now:f.blade,id:f.state==='echo'?cutIndex(f.t):0,slot:0,armed:f.weapons[0]!==null}];
 }
 function torso(f){
- const p=bladePose(f),y=altitude(f)-p.drop,z=-f.dir*p.side;
- return [[f.x,.71+y,z],[f.x,1.53+y,z]];
+ const p=bladePose(f),y=altitude(f)-p.drop;
+ return [worldPoint(f,p.side,.71+y,0),worldPoint(f,p.side,1.53+y,0)];
 }
 function contact(a,b){
  const ranged=a.state==='myriad';
@@ -144,11 +169,11 @@ function contact(a,b){
    if(h&&(!best||h.time<best.time))best={...h,type,id,slot,armed};
   };
   if(b.state==='ward'&&active(b)){
-   const center=[b.x,1.08,0];
+   const center=worldPoint(b,0,1.08,0);
    test([center,center],[center,center],shield(b),'shield');
   }
   if(!ranged&&armed&&b.state==='catch'&&active(b)&&canUse(b,'catch')){
-   const hand=b.catchHand||[b.x+.41*b.dir,1.17,0],oldHand=b.oldCatchHand||hand;
+   const hand=b.catchHand||worldPoint(b,0,1.17,.41),oldHand=b.oldCatchHand||hand;
    test([oldHand,oldHand],[hand,hand],.20,'catch');
   }
   if(!ranged&&b.state==='guard'){
@@ -185,15 +210,17 @@ export class Duel{
   this.events.push({type,from:this.p.indexOf(a),target:this.p.indexOf(b),point,damage,frame:this.frame});
  }
  interrupt(f,state,duration,push){
-  enter(f,state,duration);f.queue=[];f.push=push;f.combo=f.chain=0;
+  enter(f,state,duration);f.queue=[];f.push=push;f.pushDir=awayFrom(f,this.p[1-this.p.indexOf(f)]);f.combo=f.chain=0;
  }
  advance(f){
+  const other=this.p[1-this.p.indexOf(f)];
+  f.dx=f.dz=0;
   f.t++;
   for(const k of Object.keys(f.cool))f.cool[k]=Math.max(0,f.cool[k]-1);
   f.cd=f.cool.draw||0;f.flash=Math.max(0,f.flash-1);
   if(f.chain>0&&!--f.chain)f.combo=0;
   f.queue=f.queue.filter(k=>k.expires>=this.frame);
-  if(f.push){f.x-=f.dir*f.push*.21;f.push*=.79;if(f.push<.001)f.push=0}
+  if(f.push){const [dx,dz]=f.pushDir||groundVector(f,0,-1);f.x+=dx*f.push*.21;f.z+=dz*f.push*.21;f.push*=.79;if(f.push<.001)f.push=0}
   if(f.limit&&f.t>=f.limit)enter(f,'idle');
   if(f.state==='guard'&&!f.guard)enter(f,'idle');
   const m=moves[f.state],cmd=f.queue[0]?.key;
@@ -201,6 +228,7 @@ export class Duel{
   const escape=m&&(f.t<m.start-3||f.t>=m.end+4||cancel);
   if(cmd==='evade'&&(neutral(f)||f.state==='guard'||escape)&&f.qi>=16){
    f.qi-=16;f.queue.shift();enter(f,'evade',26);
+   const mag=Math.hypot(f.move,f.moveZ||0);f.evadeDir=mag>.1?[f.move/mag,(f.moveZ||0)/mag]:null;
   }else if(f.guard&&neutral(f)&&weaponCount(f)>0)enter(f,'guard');
   else if(cmd&&cmd!=='evade'&&(neutral(f)||cancel)){
    const key=cmd==='light'?(dual(f)?'twin':f.weapons[0]===null?'palm':({slash:'back',back:'thrust'}[f.state]||'slash')):
@@ -212,31 +240,37 @@ export class Duel{
    }else if(f.qi>=next.cost&&!f.cool[key]){
     f.qi-=next.cost;if(next.cool)f.cool[key]=next.cool;f.cd=f.cool.draw||0;
     enter(f,key,next.total);
-    const gap=this.p[1].x-this.p[0].x;
+    const gap=gapBetween(f,other);
     f.stride=Math.min(next.step,Math.max(0,gap-(key.startsWith('palm')?.90:1.14)));
    }else{
     this.event(f.cool[key]?'冷却中':'体力不足',f,f,null);
    }
   }
   if(neutral(f)){
-   const dx=clamp(f.move,-1,1)*.047;
-   if(Boolean(dx)!==(f.state==='walk'))enter(f,dx?'walk':'idle');
-   f.x+=dx;f.gait+=dx*f.dir*9;
+   const x=clamp(f.move,-1,1),z=clamp(f.moveZ||0,-1,1),mag=Math.hypot(x,z),scale=.047/Math.max(1,mag);
+   const dx=x*scale,dz=z*scale;
+   if(Boolean(mag)!==(f.state==='walk'))enter(f,mag?'walk':'idle');
+   f.x+=dx;f.z+=dz;f.dx=dx;f.dz=dz;
+   f.gait+=Math.hypot(dx,dz)*9;
    f.qi=Math.min(100,f.qi+.65);
   }
-  if(f.state==='evade')f.x-=f.dir*.46*(ease(f.t,1,18)-ease(f.t-1,1,18));
+  if(f.state==='evade'){
+   const amount=ease(f.t,1,18)-ease(f.t-1,1,18);
+   if(f.evadeDir){f.x+=f.evadeDir[0]*.75*amount;f.z+=f.evadeDir[1]*.75*amount}
+   else forwardBy(f,-.46*amount);
+  }
   if(f.state==='ride'&&f.t>=8&&f.t<=41){
    const v=f.move?clamp(f.move,-1,1)*.071:f.dir*.047;
-   if(v*f.dir<0||this.p[1].x-this.p[0].x>1.13)f.x+=v;
+   if(v*f.dir<0||gapBetween(f,other)>1.13)forwardBy(f,v*f.dir);
   }
-  if(f.state==='echo'&&this.p[1].x-this.p[0].x>1.17)for(const k of [9,24,39])
-   f.x+=f.dir*.37*(ease(f.t,k-5,k+2)-ease(f.t-1,k-5,k+2));
-  if(moves[f.state]?.windows&&this.p[1].x-this.p[0].x>1.13){
+  if(f.state==='echo'&&gapBetween(f,other)>1.17)for(const k of [9,24,39])
+   forwardBy(f,.37*(ease(f.t,k-5,k+2)-ease(f.t-1,k-5,k+2)));
+  if(moves[f.state]?.windows&&gapBetween(f,other)>1.13){
    const start=moves[f.state].windows[1][1];
-   f.x+=f.dir*.25*(ease(f.t,start-6,start+2)-ease(f.t-1,start-6,start+2));
+   forwardBy(f,.25*(ease(f.t,start-6,start+2)-ease(f.t-1,start-6,start+2)));
   }
   const hit=moves[f.state];
-  if(hit)f.x+=f.dir*f.stride*(ease(f.t,hit.start-6,hit.start+2)-ease(f.t-1,hit.start-6,hit.start+2));
+  if(hit)forwardBy(f,f.stride*(ease(f.t,hit.start-6,hit.start+2)-ease(f.t-1,hit.start-6,hit.start+2)));
  }
  startGrapple(victim,captor,h){
   const slot=h.slot,weapon=victim.weapons[slot],axis=(slot===0?victim.blade:victim.leftBlade).map(p=>p.slice());
@@ -256,18 +290,19 @@ export class Duel{
   // Move the capture side into range before the exchange. The support-foot IK
   // takes actual steps instead of translating both planted feet.
   const advance=.125*ease(t,0,11)*(1-.24*ease(t,22,34));
-  const shift=Math.max(0,Math.min(advance-g.advance,Math.abs(c.x-v.x)-.86));
+  const shift=Math.max(0,Math.min(advance-g.advance,gapBetween(c,v)-.86));
   const delta=advance<g.advance?advance-g.advance:shift;
-  c.x+=c.dir*delta;g.advance+=delta;
+  forwardBy(c,delta);g.advance+=delta;
   const lerp=(a,b,u)=>a.map((x,i)=>x+(b[i]-x)*u);
-  const final=[(c.x+v.x)/2-c.dir*.075,1.16,-c.dir*.14],stance=[c.x+c.dir*.30,1.10,-c.dir*.34];
+  const [fx,fz]=groundVector(c,.14,-.075);
+  const final=[(c.x+v.x)/2+fx,1.16,(depth(c)+depth(v))/2+fz],stance=worldPoint(c,.34,1.10,.30);
   if(t===22)g.releaseHilt=final.slice();
   // A continuous loaded arc, followed by the inward exchange and recovery.
   const h=lerp(lerp(g.initial[0],g.releaseHilt||final,turn),stance,recover);
   const arc=ease(t,0,8)*(1-ease(t,8,22));
-  h[1]+=.065*arc;h[2]-=c.dir*.055*arc;
+  const [ax,az]=groundVector(c,.055*arc,0);h[0]+=ax;h[1]+=.065*arc;h[2]+=az;
   const vec=g.initial[1].map((x,i)=>x-g.initial[0][i]);
-  const finishDir=[c.dir*.48,.82,-c.dir*.30],idle=axisFromPose(c,dualPose(c,1),1.03);
+  const [trx,trz]=groundVector(c,.30,.48),finishDir=[trx,.82,trz],idle=axisFromPose(c,dualPose(c,1),1.03);
   const rest=idle[1].map((x,i)=>x-idle[0][i]);
   const d=lerp(lerp(vec,finishDir,turn),rest,recover);
   const n=Math.hypot(...d)||1;
@@ -295,12 +330,24 @@ export class Duel{
   }
   if(this.freeze){this.freeze--;return}
   this.frame++;
-  for(const f of this.p)this.advance(f);
   const [l,r]=this.p;
-  l.x=clamp(l.x,-3.6,2.75);r.x=clamp(r.x,-2.75,3.6);
-  if(r.x-l.x<.85){const x=(l.x+r.x)/2;l.x=x-.425;r.x=x+.425}
-  l.gap=r.gap=r.x-l.x;l.high=r.state==='heavy';r.high=l.state==='heavy';
-  this.updateGrapple();l.gap=r.gap=r.x-l.x;
+  faceTarget(l,r);faceTarget(r,l);
+  const start=this.p.map(f=>[f.x,f.z]);
+  for(const f of this.p)this.advance(f);
+  // Symmetric planar separation, including when the fighters swap sides.
+  for(const f of this.p){f.x=clamp(f.x,-3.6,3.6);f.z=clamp(f.z,-3.6,3.6)}
+  const gap=gapBetween(l,r);
+  if(gap<.85){
+   const dx=gap>1e-6?(r.x-l.x)/gap:Math.sin(heading(l)),dz=gap>1e-6?(r.z-l.z)/gap:Math.cos(heading(l));
+   const midX=(l.x+r.x)/2,midZ=(l.z+r.z)/2;
+   const cx=clamp(midX,-3.6+Math.abs(dx)*.425,3.6-Math.abs(dx)*.425);
+   const cz=clamp(midZ,-3.6+Math.abs(dz)*.425,3.6-Math.abs(dz)*.425);
+   l.x=cx-dx*.425;r.x=cx+dx*.425;l.z=cz-dz*.425;r.z=cz+dz*.425;
+  }
+  for(const [i,f] of this.p.entries())if(f.state==='walk'){f.dx=f.x-start[i][0];f.dz=f.z-start[i][1]}
+  l.gap=r.gap=gapBetween(l,r);l.high=r.state==='heavy';r.high=l.state==='heavy';
+  this.updateGrapple();l.gap=r.gap=gapBetween(l,r);
+  for(const [f,other] of [[l,r],[r,l]]){f.targetX=other.x;f.targetZ=other.z;}
   for(const f of this.p){
    f.previous=f.blade;f.previousLeft=f.leftBlade;f.oldBody=f.body;f.oldCatchHand=f.catchHand;
    f.leftBlade=null;f.catchHand=null;
@@ -350,7 +397,7 @@ export class Duel{
      this.freeze=6;this.event('弹反',b,a,p);return;
     }
     b.qi=Math.max(0,b.qi-(a.state==='heavy'?55:23));
-    if(b.qi>0){this.interrupt(a,'recoil',13,.15);b.push=.14;this.freeze=3;this.event('格挡',a,b,p);return}
+    if(b.qi>0){this.interrupt(a,'recoil',13,.15);b.push=.14;b.pushDir=awayFrom(b,a);this.freeze=3;this.event('格挡',a,b,p);return}
    }
    const broken=h.type==='guard',counter=!!moves[b.state],twin=!!m.windows;
    b.hp=Math.max(0,b.hp-m.damage);b.flash=10;
@@ -364,10 +411,15 @@ export class Duel{
 }
 export function opponent(game,mode){
  const [a,b]=game.p;
- b.move=0;b.guard=mode==='guard';
+ b.move=b.moveZ=0;b.guard=mode==='guard';
  if(mode!=='duel'||game.over||game.freeze||!neutral(b))return;
- const d=b.x-a.x;
- if(d>(weaponCount(b)?1.65:1.19)){b.move=-1;return}
+ const d=gapBetween(a,b),phase=game.frame%150;
+ // Occasionally circle instead of approaching on a rail, then re-enter range.
+ if(weaponCount(b)&&phase>=62&&phase<86&&d>=1.45&&d<=2.4&&!b.queue.length){
+  const x=(a.x-b.x)/d,z=(a.z-b.z)/d,sign=Math.floor(game.frame/150)%2?1:-1;
+  b.move=x*.18-z*sign*.88;b.moveZ=z*.18+x*sign*.88;return;
+ }
+ if(d>(weaponCount(b)?1.65:1.19)){b.move=(a.x-b.x)/d;b.moveZ=(a.z-b.z)/d;return}
  if(game.frame%9===0&&!b.queue.length)game.input(1,(weaponCount(b)?['heavy','light','light','draw']:['light','heavy','light','heavy'])[Math.floor(game.frame/39)%4]);
 }
 
@@ -388,8 +440,35 @@ export function drillInput(g,i,t){
   const [a,b]=g.p;
   if(dual(a)&&neutral(a)&&!a.queue.length){
    if(!a.demoCuts){g.input(0,'light');a.demoCuts=1}
-   else if(a.demoCuts===1){if(b.x-a.x>1.55)a.move=1;else{a.move=0;g.input(0,'heavy');a.demoCuts=2}}
+   else if(a.demoCuts===1){if(gapBetween(a,b)>1.55){const d=gapBetween(a,b);a.move=(b.x-a.x)/d;a.moveZ=(b.z-a.z)/d;}else{a.move=a.moveZ=0;g.input(0,'heavy');a.demoCuts=2}}
   }
  }
 
+}
+
+
+// Choreographed free-roaming sparring. These are movement inputs, not root teleports.
+// A circle preserves a safe weapon distance; close, strike, withdraw, then reverse.
+export const FOOTWORK_TICKS=480;
+export function footworkInput(game,t){
+ const [a,b]=game.p;
+ for(const f of game.p){f.move=f.moveZ=0;f.guard=false;}
+ const d=Math.max(.001,gapBetween(a,b)),x=(b.x-a.x)/d,z=(b.z-a.z)/d;
+ const steer=(f,forward,side)=>{
+  const sign=f===a?1:-1;
+  f.move=sign*(x*forward-z*side);f.moveZ=sign*(z*forward+x*side);
+ };
+ // Orbit / step out: no attacks queued so both characters turn continuously.
+ if(t<85||(t>=178&&t<264)||(t>=356&&t<FOOTWORK_TICKS)){
+  const sign=t<85?1:t<264?-1:1,r=clamp((d-2.35)*.9,-.7,.7);
+  steer(a,r,sign*.82);steer(b,r,sign*.82);return;
+ }
+ const attacker=t<178?a:b,defender=attacker===a?b:a,slot=game.p.indexOf(attacker);
+ if(t===85||t===264)attacker.demoStrikes=0;
+ if(d>1.55)steer(attacker,1,0);
+ // Real collision windows, not scripted damage. Retreat and face after two strikes.
+ if(neutral(attacker)&&d<=1.62&&!attacker.queue.length&&(attacker.demoStrikes||0)<2){
+  game.input(slot,attacker.demoStrikes?'heavy':'light');attacker.demoStrikes=(attacker.demoStrikes||0)+1;
+ }
+ if(attacker.demoStrikes===2&&neutral(attacker))steer(attacker,-.75,.32);
 }

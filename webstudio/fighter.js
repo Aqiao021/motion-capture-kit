@@ -1,4 +1,4 @@
-import {altitude,ramp} from './techniques.mjs';
+import {altitude,ramp,heading,depth,groundVector,angleDelta} from './techniques.mjs';
 import * as T from 'three';
 import {dress,simulate} from './drape.js';
 import {bladePose,dualPose,ease,moves} from './combat.mjs';
@@ -44,32 +44,33 @@ export function fighter(model,hiltColor=0xf9ba5b){
   m.position.y=y;sword.add(m);
  }
  const tip=new T.Mesh(new T.ConeGeometry(.01,.1,6),steel);tip.position.y=1.03;sword.add(tip);
- let state={},prev,prevLeft,owner,feet=[],stride=null;
+ let state={},prev,prevLeft,owner,feet=[],footYaw=[],stride=null;
  // A planted ankle stays in world coordinates. Only the swing foot chases a
  // moving target, with a short airborne phase for dashes and large knockback.
  function plan(f,targets,air){
   if(!feet.length||air){
    stride=null;
-   feet=targets.map(p=>p.clone());
+   feet=targets.map(p=>p.clone());footYaw=[heading(f),heading(f)];
    return feet;
   }
-  const errors=feet.map((p,i)=>p.distanceTo(targets[i]));
+  const errors=feet.map((p,i)=>Math.max(p.distanceTo(targets[i]),Math.abs(angleDelta(footYaw[i],heading(f)))*.19));
   if(!stride&&Math.max(...errors)>.092){
    const i=errors[0]>errors[1]?0:errors[1]>errors[0]?1:f.move*f.dir<0?1:0;
-   const from=feet[i].clone(),lead=f.state==='walk'?f.move*.13:0;
-   const to=targets[i].clone();to.x+=lead;
-   stride={i,from,to,t:0,duration:f.state==='walk'?6:5};
+   const from=feet[i].clone(),lead=f.state==='walk'?2.7:0;
+   const to=targets[i].clone();to.x+=(f.dx||0)*lead;to.z+=(f.dz||0)*lead;
+   stride={i,from,to,fromYaw:footYaw[i],toYaw:heading(f),t:0,duration:f.state==='walk'?6:5};
   }
   if(stride){
-   const {i,from,to,duration}=stride;
+   const {i,from,to,duration,fromYaw,toYaw}=stride;
    const u=++stride.t/duration;
    feet[i].lerpVectors(from,to,ramp(u,0,1));feet[i].y+=.095*Math.sin(u*Math.PI);
+   footYaw[i]=fromYaw+angleDelta(fromYaw,toYaw)*ramp(u,0,1);
    if(u>=1)stride=null;
   }
   return feet;
  }
  function pose(f){
-  if(owner!==f){owner=f;prev=prevLeft=null;state={};feet=[];stride=null}
+  if(owner!==f){owner=f;prev=prevLeft=null;state={};feet=[];footYaw=[];stride=null}
   for(const [o,p,q] of rest){o.position.copy(p);o.quaternion.copy(q)}
   const raw=bladePose(f),p={...raw};
   if(prev)for(const key in p){
@@ -82,22 +83,25 @@ export function fighter(model,hiltColor=0xf9ba5b){
   if(prevLeft)for(const k in left)left[k]=T.MathUtils.lerp(prevLeft[k],left[k],moves[f.state]?.windows ? .88 : .48);
   prevLeft=left;
 
-  const rad=Math.PI/180,face=euler(0,f.dir*Math.PI/2),ko=f.state==='ko'?ease(f.t,0,24):0;
+  const rad=Math.PI/180,face=euler(0,heading(f)),ko=f.state==='ko'?ease(f.t,0,24):0;
   const flying=f.state==='ride',lift=altitude(f);
   const dash=f.state==='draw'?Math.sin(Math.PI*ramp(f.t,9,20)):0;
-  f.depth=-p.side*f.dir;
-  group.position.set(f.x,lift+.115*dash,f.depth);
+  const [sideX,sideZ]=groundVector(f,p.side,0);
+  f.depth=depth(f)+sideZ;
+  group.position.set(f.x+sideX,lift+.115*dash,f.depth);
   group.quaternion.copy(face);
   const local=(x,y,z)=>new V(x,y,z).applyQuaternion(face).add(group.position);
   const relative=(x,y,z)=>new V(x,y,z).applyQuaternion(face);
   const walk=f.state==='walk',bob=walk?-.045-.025*Math.abs(Math.sin(f.gait)):.008*Math.sin(f.t*.08);
   const goals=[-1,1].map(s=>local(s*(flying?.036:.144),.079,-s*.16+ko*.35));
   const anchors=plan(f,goals,flying||dash>.001||ko>0);
-  f.feet=anchors.map((p,i)=>({point:p.toArray(),planted:!flying&&!dash&&!ko&&stride?.i!==i}));
+  f.feet=anchors.map((p,i)=>({point:p.toArray(),yaw:footYaw[i],planted:!flying&&!dash&&!ko&&stride?.i!==i}));
   const hip=local(0,.909-p.drop+bob-ko*.53,-.04-ko*.19);
+  const [rx,rz]=groundVector(f,1,0),strafe=f.state==='walk'?((f.dx||0)*rx+(f.dz||0)*rz)/.047:0;
+  state.walkRoll=T.MathUtils.lerp(state.walkRoll||0,-strafe*.085,.28);
   b.Hips.position.copy(b.Hips.parent.worldToLocal(hip));
-  orient(b.Hips,face.clone().multiply(euler(p.lean*.003-ko*1.26,p.twist*.007)));
-  orient(b.Spine,face.clone().multiply(euler(p.lean*rad-ko*1.14,p.twist*rad)));
+  orient(b.Hips,face.clone().multiply(euler(p.lean*.003-ko*1.26,p.twist*.007,state.walkRoll)));
+  orient(b.Spine,face.clone().multiply(euler(p.lean*rad-ko*1.14,p.twist*rad,state.walkRoll*.65)));
   orient(b.Head,face.clone().multiply(euler(p.lean*.006-ko*1.1,p.twist*.004)));
   // Lower the pelvis just enough for both IK chains to reach their anchors.
   if(!ko){
@@ -115,7 +119,7 @@ export function fighter(model,hiltColor=0xf9ba5b){
    const index=s===-1?0:1;
    solve(upper,leg,foot,anchors[index],relative(s*.24,.08,1));
    f.feet[index].solved=pos(foot).toArray();
-   orient(foot,face.clone().multiply(euler(-ko*.8,s*.13)));
+   orient(foot,euler(-ko*.8,footYaw[index]+s*.13));
    const arm=b[name+'Arm'],elbow=b[name+'ForeArm'],hand=b[name+'Hand'];
    const goal=s<0?local(p.x,p.y-ko*.68,p.z):local(.3+p.twist*.002,1.14-p.drop*.65-ko*.68,.28-p.twist*.004);
    const slot=s<0?0:1,g=f.grapple;
@@ -164,7 +168,7 @@ export function fighter(model,hiltColor=0xf9ba5b){
   if(f.state==='pinned'&&f.grapple?.slot===0)return f.grapple.axis;
   // Keep a completed single-sword follow-through beside the opponent.
   if(f.spent&&f.gap&&moves[f.state]&&!moves[f.state].windows&&f.weapons[0]!==null){
-   const dx=f.x+f.dir*f.gap-h.x,dz=-h.z;
+   const dx=(f.targetX??f.x+f.dir*f.gap)-h.x,dz=(f.targetZ??depth(f))-h.z;
    const d=Math.hypot(dx,dz),flat=Math.hypot(dir.x,dir.z);
    const along=(dx*dir.x+dz*dir.z)/(flat*flat+1e-8);
    if(d>.05&&along>0&&along<1.3&&Math.abs(dx*dir.z-dz*dir.x)<flat*.24){
@@ -178,7 +182,7 @@ export function fighter(model,hiltColor=0xf9ba5b){
  // The catalog has shared-space skeleton trajectories. Retarget with the same IK
  // chains as live play, retaining source hip rotation, weapon axes and foot targets.
  function replay(frame,reset=false,advance=true){
-  if(reset){owner=null;prev=prevLeft=null;state={};feet=[];stride=null}
+  if(reset){owner=null;prev=prevLeft=null;state={};feet=[];footYaw=[];stride=null}
   for(const [o,p,q] of rest){o.position.copy(p);o.quaternion.copy(q)}
   const p=Object.fromEntries(Object.entries(frame.p).map(([k,v])=>[k,new V(...v)]));
   const axis=euler(0,Math.PI/2);
