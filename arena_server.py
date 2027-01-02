@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 import webbrowser
 
 ROOT = Path(__file__).resolve().parent / 'webstudio'
-FILES = {'arena.html','arena.js','fighter.js','combat.mjs','drape.js',
+FILES = {'arena.html','arena.js','fighter.js','combat.mjs','techniques.mjs','drape.js',
          'assets/hero.glb','assets/rival.glb'}
 MIME = {'.html':'text/html;charset=utf-8','.mjs':'text/javascript',
         '.js':'text/javascript','.glb':'model/gltf-binary'}

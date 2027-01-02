@@ -30,7 +30,8 @@ const hit=(k,i=0)=>g=>g.input(i,k);
 }
 {
  const g=setup();g.input(1,'light');const events=play(g,25,{0:hit('light')});
- assert.equal(events[0].type,'交锋');assert.equal(g.p[0].hp+g.p[1].hp,200);
+ // Mirrored lateral cuts land on opposite flanks before the blades meet.
+ assert.deepEqual(events.map(e=>e.type),['互击','互击']);assert.equal(g.p[0].hp+g.p[1].hp,182);
 }
 {
  const g=setup();g.p[1].guard=true;
@@ -61,4 +62,10 @@ const hit=(k,i=0)=>g=>g.input(i,k);
  for(let i=0;i<2400&&!g.over;i++){opponent(g,'duel');g.tick()}
  assert(g.over);assert.equal(g.p[0].hp,0);
 }
-console.log('12 combat scenarios passed');
+{
+ const g=setup(2);
+ g.pose=f=>[[f.x,1.1,0],[f.x+f.dir*1.15,1.3,0]];
+ const events=play(g,25,{0:hit('light'),1:hit('light',1)});
+ assert.equal(events[0].type,'交锋');assert.equal(g.p[0].hp+g.p[1].hp,200);
+}
+console.log('13 combat scenarios passed');

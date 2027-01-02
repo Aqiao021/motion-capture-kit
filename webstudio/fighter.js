@@ -1,3 +1,4 @@
+import {altitude,ramp} from './techniques.mjs';
 import * as T from 'three';
 import {dress,simulate} from './drape.js';
 import {bladePose,ease,moves} from './combat.mjs';
@@ -43,38 +44,90 @@ export function fighter(model){
   m.position.y=y;sword.add(m);
  }
  const tip=new T.Mesh(new T.ConeGeometry(.01,.1,6),steel);tip.position.y=1.03;sword.add(tip);
- let state={},prev,owner;
+ let state={},prev,owner,feet=[],stride=null;
+ // A planted ankle stays in world coordinates. Only the swing foot chases a
+ // moving target, with a short airborne phase for dashes and large knockback.
+ function plan(f,targets,air){
+  if(!feet.length||air){
+   stride=null;
+   feet=targets.map(p=>p.clone());
+   return feet;
+  }
+  const errors=feet.map((p,i)=>p.distanceTo(targets[i]));
+  if(!stride&&Math.max(...errors)>.092){
+   const i=errors[0]>errors[1]?0:errors[1]>errors[0]?1:f.move*f.dir<0?1:0;
+   const from=feet[i].clone(),lead=f.state==='walk'?f.move*.13:0;
+   const to=targets[i].clone();to.x+=lead;
+   stride={i,from,to,t:0,duration:f.state==='walk'?6:5};
+  }
+  if(stride){
+   const {i,from,to,duration}=stride;
+   const u=++stride.t/duration;
+   feet[i].lerpVectors(from,to,ramp(u,0,1));feet[i].y+=.095*Math.sin(u*Math.PI);
+   if(u>=1)stride=null;
+  }
+  return feet;
+ }
  function pose(f){
-  if(owner!==f){owner=f;prev=null;state={}}
+  if(owner!==f){owner=f;prev=null;state={};feet=[];stride=null}
   for(const [o,p,q] of rest){o.position.copy(p);o.quaternion.copy(q)}
   const raw=bladePose(f),p={...raw};
   if(prev)for(const key in p)p[key]=T.MathUtils.lerp(prev[key],raw[key],moves[f.state]&&f.t>4?.91:.46);
   prev=p;
   const rad=Math.PI/180,face=euler(0,f.dir*Math.PI/2),ko=f.state==='ko'?ease(f.t,0,24):0;
-  group.position.set(f.x,0,-p.side*f.dir);
+  const flying=f.state==='ride',lift=altitude(f);
+  const dash=f.state==='draw'?Math.sin(Math.PI*ramp(f.t,9,20)):0;
+  group.position.set(f.x,lift+.115*dash,-p.side*f.dir);
   group.quaternion.copy(face);
   const local=(x,y,z)=>new V(x,y,z).applyQuaternion(face).add(group.position);
   const relative=(x,y,z)=>new V(x,y,z).applyQuaternion(face);
-  const walk=f.state==='walk',bob=walk?.036*Math.abs(Math.sin(f.gait)):.008*Math.sin(f.t*.08);
+  const walk=f.state==='walk',bob=walk?-.045-.025*Math.abs(Math.sin(f.gait)):.008*Math.sin(f.t*.08);
+  const goals=[-1,1].map(s=>local(s*(flying?.036:.144),.079,-s*.16+ko*.35));
+  const anchors=plan(f,goals,flying||dash>.001||ko>0);
+  f.feet=anchors.map((p,i)=>({point:p.toArray(),planted:!flying&&!dash&&!ko&&stride?.i!==i}));
   const hip=local(0,.909-p.drop+bob-ko*.53,-.04-ko*.19);
   b.Hips.position.copy(b.Hips.parent.worldToLocal(hip));
   orient(b.Hips,face.clone().multiply(euler(p.lean*.003-ko*1.26,p.twist*.007)));
   orient(b.Spine,face.clone().multiply(euler(p.lean*rad-ko*1.14,p.twist*rad)));
   orient(b.Head,face.clone().multiply(euler(p.lean*.006-ko*1.1,p.twist*.004)));
+  // Lower the pelvis just enough for both IK chains to reach their anchors.
+  if(!ko){
+   let lower=0;
+   for(const [i,side] of ['Right','Left'].entries()){
+    const upper=b[side+'UpLeg'],joint=b[side+'Leg'],end=b[side+'Foot'];
+    const length=pos(upper).distanceTo(pos(joint))+pos(joint).distanceTo(pos(end))-.001;
+    const v=pos(upper).sub(anchors[i]);
+    lower=Math.max(lower,v.y-Math.sqrt(Math.max(0,length*length-v.x*v.x-v.z*v.z)));
+   }
+   b.Hips.position.y-=Math.min(.16,lower)/group.scale.y;
+  }
   for(const [name,s] of [['Right',-1],['Left',1]]){
    const foot=b[name+'Foot'],leg=b[name+'Leg'],upper=b[name+'UpLeg'];
-   const step=walk?s*Math.cos(f.gait):0;
-   const rise=walk?.12*Math.max(0,s*Math.sin(f.gait)):0;
-   const ankle=local(s*.144,.079+rise,-s*.19+step*.19+ko*.35);
-   solve(upper,leg,foot,ankle,relative(s*.24,.08,1));
+   const index=s===-1?0:1;
+   solve(upper,leg,foot,anchors[index],relative(s*.24,.08,1));
+   f.feet[index].solved=pos(foot).toArray();
    orient(foot,face.clone().multiply(euler(-ko*.8,s*.13)));
    const arm=b[name+'Arm'],elbow=b[name+'ForeArm'],hand=b[name+'Hand'];
    const goal=s<0?local(p.x,p.y-ko*.68,p.z):local(.3+p.twist*.002,1.14-p.drop*.65-ko*.68,.28-p.twist*.004);
+   if(flying)goal.copy(local(s*.57,1.2+s*.08,.1));
+   if(f.state==='catch')goal.copy(local(s*.046,1.13,.41));
+   if(f.state==='bind')goal.fromArray(f.lock).add(relative(.04*s,-.04,0));
+   if(f.state==='pinned'&&s<0)goal.fromArray(f.lock[0]);
    solve(arm,elbow,hand,goal,relative(s*.78,-1,-.42));
   }
   if(cloth.length)simulate(b,cloth,state,.6,true);
+  sword.visible=!['catch','bind'].includes(f.state);
   const h=pos(b.RightHand);
+  if(flying){
+   h.copy(local(0,.017,-.45));
+   sword.position.copy(h);
+   sword.quaternion.setFromUnitVectors(new V(0,1,0),relative(0,0,1));
+   sword.scale.set(3.6,1.19,3.6);
+   return [h.toArray(),h.clone().add(relative(0,0,1.22)).toArray()];
+  }
+  sword.scale.setScalar(1);
   const dir=relative(Math.sin(p.az*rad)*Math.cos(p.el*rad),Math.sin(p.el*rad),Math.cos(p.az*rad)*Math.cos(p.el*rad));
+  if(f.state==='pinned')dir.fromArray(f.lock[1]).sub(h).normalize();
   // Keep the follow-through beside the opponent, even at minimum range.
   if(f.spent&&f.gap&&moves[f.state]){
    const dx=f.x+f.dir*f.gap-h.x,dz=-h.z;

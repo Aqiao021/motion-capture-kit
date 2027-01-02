@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {Duel,opponent,phase} from './combat.mjs';
+import {Duel,opponent,phase,drills,drillInput} from './combat.mjs';
+import {arts,volley,shield,altitude,cutting} from './techniques.mjs';
 import {fighter} from './fighter.js';
 const $=id=>document.getElementById(id),container=$('stage'),V=T.Vector3;
 const world=new T.Scene(),camera=new T.PerspectiveCamera(29,1,.1,85);
@@ -44,29 +45,83 @@ const shadows=[0,1].map(()=>{
  o.rotation.x=-Math.PI/2;o.scale.y=.48;o.material.transparent=true;o.material.opacity=.5;return o;
 });
 const rigs=[],trails=[],sparks=[];
-let game,running=false,demo=false,timer=0,shake=0,msg=0,step=0,ready=false;
+let exercise=-1,game,running=false,demo=false,timer=0,shake=0,msg=0,step=0,ready=false;
 const held=new Set(),buttons=new Map();
 const pad=[['a','A','后退'],['d','D','前进'],['j','J','轻击','light'],['k','K','重击','heavy'],
  ['q','Q','瞬斩','draw'],['i','I','格挡'],[' ','空格','侧闪','evade'],['p','P','暂停']];
+const skillKeys=['myriad','ride','echo','catch','draw','ward'];
+skillKeys.forEach((id,i)=>pad.push([String(i+1),String(i+1),arts[id].name,id]));
+const echoes=[];
+const aura=[0,1].map(()=>{
+ const rings=Array.from({length:4},(_,i)=>shape(new T.TorusGeometry(1,.012,6,72),i%2?0x70e6f7:0xffdf91,0,0,0));
+ const bolts=Array.from({length:24},(_,i)=>{
+  const blade=shape(new T.ConeGeometry(.026,1,6),i%2?0x81feff:0xffdd8b,0,0,0);
+  shape(new T.BoxGeometry(.15,.025,.027),0x34424c,0,-.46,0,blade);
+  return blade;
+ });
+ for(const o of [...bolts,...rings])o.visible=false;
+ return {rings,bolts};
+});
+function snapshot(rig){
+ const ghost=new T.Group(),mat=new T.MeshBasicMaterial({color:0x8ef4ff,transparent:true,depthWrite:false,opacity:.35});
+ rig.group.updateMatrixWorld(true);
+ rig.group.traverse(o=>{
+  if(!o.isMesh)return;
+  const mesh=o.clone(false);mesh.material=mat;
+  mesh.matrixAutoUpdate=false;mesh.matrix.copy(o.matrixWorld);
+  if(o.isSkinnedMesh){
+   const bones=o.skeleton.bones.map(b=>{const bone=new T.Bone();bone.matrixWorld.copy(b.matrixWorld);return bone});
+   mesh.bind(new T.Skeleton(bones,o.skeleton.boneInverses),o.bindMatrix);
+  }
+  ghost.add(mesh);
+ });
+ world.add(ghost);echoes.push({ghost,mat,life:13});
+}
+function fade(clear=false){
+ for(let i=echoes.length-1;i>=0;i--){
+  const e=echoes[i];e.mat.opacity=.027*e.life--;
+  if(clear||e.life<1){
+   world.remove(e.ghost);e.ghost.traverse(o=>o.skeleton?.dispose());e.mat.dispose();echoes.splice(i,1);
+  }
+ }
+}
+function effects(f,i){
+ const radius=shield(f),fx=aura[i];
+ fx.rings.forEach((ring,j)=>{
+  ring.visible=radius>0;
+  ring.position.set(f.x,1.08,0);ring.scale.setScalar(radius);
+  ring.rotation.set(.45*j,f.t*.045+j*.83,j*.7);
+ });
+ fx.bolts.forEach((bolt,j)=>{
+  const packet=Math.floor(j/6);
+  bolt.visible=f.state==='myriad'&&f.t>j%6&&f.t<52+packet*7&&!f.landed.has(packet);
+  if(!bolt.visible)return;
+  const [h,tip]=volley(f,j).map(p=>new V(...p));
+  bolt.position.lerpVectors(h,tip,.5);bolt.scale.y=h.distanceTo(tip);
+  bolt.quaternion.setFromUnitVectors(new V(0,1,0),tip.sub(h).normalize());
+ });
+}
 const sequence={15:'light',28:'light',48:'heavy',105:'draw',131:'light',156:'evade',245:'draw',269:'heavy'};
 function notify(text,frames=30){$('message').textContent=text;msg=frames}
 function clearKeys(){held.clear();for(const b of buttons.values())b.classList.remove('on')}
 function pause(){
  $('status').textContent='暂停';running=false;clearKeys();notify('已暂停 · 按 P 继续',0);
 }
-function reset(show=false){
+function reset(show=false,index=-1){
  if(!ready)return;
- clearKeys();game=new Duel();step=0;timer=0;shake=0;demo=show;running=show;
+ clearKeys();fade(true);game=new Duel();step=0;timer=0;shake=0;exercise=index;demo=show;running=show;
  for(const fx of [...trails,...sparks]){world.remove(fx);fx.geometry.dispose();fx.material.dispose()}
  trails.length=sparks.length=0;
- game.p[0].x=-.78;game.p[1].x=.78;
+ const gap=index>=0?drills[index][1]:1.56;
+ game.p[0].x=-gap/2;game.p[1].x=gap/2;
  game.pose=f=>rigs[game.p.indexOf(f)].pose(f);
  for(const [j,f] of game.p.entries()){
-  f.blade=game.pose(f);
+  f.blade=game.pose(f);effects(f,j);shadows[j].position.x=f.x;rigs[j].light.intensity=0;
   $('n'+j).textContent=rigs[j].label;
  }
  $('demo').textContent=demo?'退出演示':'招式演示';
- notify(show?'横斩 · 回锋 · 破势':'按 J 起手',show?14:0);hud();
+ $('artsDemo').textContent=index>=0?'下一招':'六招演示';
+ if(index>=0)notify(arts[drills[index][0]].name,16);else notify(show?'横斩 · 回锋 · 破势':'按 J 起手',show?14:0);hud();
 }
 function down(k){
  if(!ready)return;
@@ -86,7 +141,10 @@ for(const [k,key,label] of pad){
  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);down(k)};
  b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>up(k);
  b.onclick=e=>{if(!e.detail){down(k);up(k)}};
- $('buttons').append(b);buttons.set(k,b);
+ if(/^[1-6]$/.test(k)){
+  b.innerHTML+='<small></small>'; $('skills').append(b);
+ }else $('buttons').append(b);
+ buttons.set(k,b);
 }
 window.onkeydown=e=>{
  if(e.target.tagName==='SELECT'||e.altKey||e.ctrlKey||e.metaKey)return;
@@ -99,20 +157,28 @@ $('mode').onchange=()=>{$('mode').blur();reset()};
 $('swap').onclick=()=>{if(ready){rigs.reverse();reset()}};
 $('restart').onclick=()=>reset();
 $('demo').onclick=()=>reset(!demo);
+$('artsDemo').onclick=()=>reset(true,(exercise+1)%drills.length);
 function hud(){
  for(const [i,f] of game.p.entries()){
   $('hp'+i).style.width=f.hp+'%';$('qi'+i).style.width=f.qi+'%';
   $('s'+i).textContent=phase(f)+'  '+f.hp;
  }
  const a=game.p[0];
+ skillKeys.forEach((id,j)=>{
+  const b=buttons.get(String(j+1)),cd=a.cool[id]||0;
+  b.lastElementChild.textContent=cd?(cd/60).toFixed(1)+' s':arts[id].cost+' 气';
+  b.classList.toggle('dim',!!cd||a.qi<arts[id].cost);
+  b.classList.toggle('casting',a.state===id);
+ });
  $('status').textContent=demo?'招式演示':a.combo>1?a.combo+' 连击':running?'对练中':'待命';
  $('hint').textContent=game.over?'按 R 再战':demo?'按任一招式键接管并重新开局':
    (a.confirm?'命中 · 可衔接下一招':'间距 '+(game.p[1].x-a.x).toFixed(2)+' m')+'　|　'+
    (a.cd?'瞬斩 '+(a.cd/60).toFixed(1)+' s':'瞬斩就绪')+'　|　'+(a.queue.length?'已预输入 '+a.queue.length+' 招':'体力 '+Math.floor(a.qi));
 }
 function feedback(e){
+ if(!e.point){if(!e.from)notify(e.type,22);return}
  const end=game.over;
- notify(end?rigs[e.from].label+' 胜':e.type+(e.damage?'  −'+e.damage:''),end?0:22);
+ notify(end?(game.p.every(f=>f.hp===0)?'平局':rigs[e.from].label+' 胜'):e.type+(e.damage?'  −'+e.damage:''),end?0:22);
  shake=e.damage>=18?.095:.041;
  for(let i=0;i<14;i++){
   const o=shape(new T.BoxGeometry(.013,.013,.11),i%2?0xffce77:0xfffbea,...e.point);
@@ -122,7 +188,10 @@ function feedback(e){
 }
 function update(){
  const [a,b]=game.p;
- if(demo){
+ if(exercise>=0){
+  if(step>=drills[exercise][2]){reset(true,(exercise+1)%drills.length);return}
+  drillInput(game,exercise,step);
+ }else if(demo){
   if(sequence[step])game.input(0,sequence[step]);
   if(step===186)game.input(1,'heavy');
   b.move=step>161&&step<186&&b.x-a.x>1.35?-1:0;a.guard=step>=210&&step<225;
@@ -132,11 +201,14 @@ function update(){
  }
  step++;
  if(msg&&!--msg)notify('',0);
- game.tick();
+ const heldFrame=!!game.freeze;
+ game.tick();if(!heldFrame)fade();
  for(const e of game.events)feedback(e);
  for(const [i,f] of game.p.entries()){
   const rig=rigs[i];shadows[i].position.x=f.x;
-  if(f.previous&&f.blade&&!game.freeze&&['slash','back','heavy','thrust','draw'].includes(f.state)){
+  effects(f,i);
+  if(!heldFrame&&f.state==='echo'&&[7,11,22,26,37,41].includes(f.t))snapshot(rig);
+  if(f.previous&&f.blade&&!heldFrame&&(cutting(f)||['slash','back','heavy','thrust','draw'].includes(f.state))){
    const g=new T.BufferGeometry().setFromPoints([f.previous[0],f.previous[1],f.blade[1],f.blade[0]].map(p=>new V(...p)));
    g.setIndex([0,1,2,0,2,3]);
    const o=shape(g,i?0xffc073:0x91faff,0,0,0);o.material.transparent=true;o.material.depthWrite=false;o.life=6;trails.push(o);
@@ -158,8 +230,10 @@ function render(now){
  while(timer>=1/60){if(running)update();timer-=1/60}
  if(ready){
   const [a,b]=game.p,x=(a.x+b.x)/2;
-  camera.position.set(x+.16,1.32+(Math.random()-.5)*shake,Math.max(4.7,(b.x-a.x+2.42)*2/camera.aspect));
-  camera.lookAt(x,.92,0);
+  const air=Math.max(altitude(a),altitude(b)),focus=1+air*.45;
+  const distance=Math.max(4.95+air*2.15,(b.x-a.x+2.67)*2/camera.aspect);
+  camera.position.lerp(new V(x+.16,focus+.55+(Math.random()-.5)*shake,distance),.24);
+  camera.lookAt(camera.position.x-.16,camera.position.y-.55+shake*Math.sin(step*3),0);
  }
  renderer.render(world,camera);
 }
@@ -202,6 +276,6 @@ async function load(){
   r.label=display;r.light=new T.PointLight(0xffa05b,0,2);
   world.add(r.group,r.sword,r.light);rigs.push(r);
  }
- ready=true;reset();renderer.setAnimationLoop(render);
+ camera.position.set(.16,1.55,5);ready=true;reset();renderer.setAnimationLoop(render);
 }
 load().catch(e=>{notify('角色未载入');$('hint').textContent='请使用含战斗绑定模型的本地包 · '+e.message})
