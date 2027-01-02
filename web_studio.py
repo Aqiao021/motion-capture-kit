@@ -106,14 +106,14 @@ class Handler(BaseHTTPRequestHandler):
         if url=='/config':
             return self.send(encode(dict(preview=self.server.preview,hero=(CACHE/'hero.glb').exists(),demo=(CACHE/'sample.json').exists())))
         name = 'index.html' if url=='/' else url[1:]
-        if name not in ('index.html','app.js','projection.js','fit.js','drape.js','style.css','assets/Wuxia.html','assets/Wuxia.zip','assets/sample.json','assets/sample.mp4','assets/hero.glb') and not (
+        if name not in ('arena.html','arena.js','combat.mjs','fighter.js','assets/rival.glb','index.html','app.js','projection.js','fit.js','drape.js','style.css','assets/Wuxia.html','assets/Wuxia.zip','assets/sample.json','assets/sample.mp4','assets/hero.glb') and not (
                 name.startswith('assets/three/') and name.endswith('.js') and all(
                     part.isidentifier() for part in name[:-3].replace('.','/').split('/'))):
             return self.send_error(404)
         path = WEB/name
         if not path.is_file() or not path.resolve().is_relative_to(WEB):
             return self.send_error(404)
-        mime = {'.zip':'application/zip','.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css',
+        mime = {'.mjs':'text/javascript','.zip':'application/zip','.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css',
                 '.json':'application/json','.glb':'model/gltf-binary','.mp4':'video/mp4'}
         return self.send(path.read_bytes(),mime[path.suffix])
 
