@@ -6,10 +6,10 @@ from urllib.parse import urlsplit
 import webbrowser
 
 ROOT = Path(__file__).resolve().parent / 'webstudio'
-FILES = {'arena.html','arena.js','fighter.js','combat.mjs','techniques.mjs','drape.js',
+FILES = {'arena.html','arena.js','fighter.js','combat.mjs','techniques.mjs','replay.mjs','assets/replay.json','drape.js',
          'assets/hero.glb','assets/rival.glb'}
 MIME = {'.html':'text/html;charset=utf-8','.mjs':'text/javascript',
-        '.js':'text/javascript','.glb':'model/gltf-binary'}
+        '.js':'text/javascript','.json':'application/json','.glb':'model/gltf-binary'}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -34,6 +34,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    from replay_data import build
+    build(ROOT/'assets')
     port=int(sys.argv[1]) if len(sys.argv)>1 else 0
     with ThreadingHTTPServer(('127.0.0.1',port),Handler) as http:
         http.address='127.0.0.1:'+str(http.server_port)

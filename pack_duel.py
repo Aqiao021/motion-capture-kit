@@ -7,7 +7,7 @@ import re
 root = Path(__file__).resolve().parent
 web = root / 'webstudio'
 three = web / 'assets/three'
-out = root / 'output/SwordDuelCinema.html'
+out = root / 'output/SwordDuelDirector.html'
 
 
 def encode(data):
@@ -19,13 +19,15 @@ def read(path):
 
 
 def build():
+    from replay_data import build as build_replay
+    build_replay(web / "assets")
     modules = {
         'three': three / 'build/three.module.min.js',
         'three-core': three / 'build/three.core.min.js',
         'three/addons/loaders/GLTFLoader.js': three / 'examples/jsm/loaders/GLTFLoader.js',
         'geometry-utils': three / 'examples/jsm/utils/BufferGeometryUtils.js',
     }
-    local = ['combat.mjs', 'techniques.mjs', 'fighter.js', 'drape.js', 'arena.js']
+    local = ['combat.mjs', 'techniques.mjs', 'fighter.js', 'drape.js', 'replay.mjs', 'arena.js']
     modules.update({name: web / name for name in local})
     imports = {}
     for name, path in modules.items():
@@ -46,6 +48,9 @@ def build():
     for key in ('hero', 'rival'):
         model = (web / 'assets' / (key + '.glb')).read_bytes()
         assets.append(f'<script type="application/octet-stream" id="{key}">{encode(model)}</script>')
+    replay = web / 'assets/replay.json'
+    if replay.exists():
+        assets.append('<script type="application/json" id="libraryTracks">' + read(replay).replace('</','<\\/') + '</script>')
     assets.append('<script type="module">import "arena.js"</script>')
     page = page.replace('<script type="module" src="./arena.js"></script>', ''.join(assets))
     out.parent.mkdir(exist_ok=True)

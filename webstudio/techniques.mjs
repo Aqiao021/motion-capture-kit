@@ -41,30 +41,34 @@ export function cinema(fighters,aspect,enabled=true){
  const [a,b]=fighters,gap=b.x-a.x,mid=(a.x+b.x)/2;
  const air=Math.max(altitude(a),altitude(b));
  const broad=Math.max(4.95+air*2.15,(gap+2.67)*2/aspect);
- const f=fighters.find(p=>p.state==='myriad')||fighters.find(p=>['draw','echo','ride','catch','ward','heavy'].includes(p.state));
- let focusX=mid,focusY=1+air*.45,distance=broad,yaw=0,lift=.55,rate=1;
+ const f=fighters.find(p=>p.state==='myriad')||fighters.find(p=>['draw','echo','ride','catch','ward','heavy','slash','back','thrust'].includes(p.state));
+ let focusX=mid,focusY=1+air*.45,distance=broad,yaw=0,lift=.55,rate=1,fov=29;
  if(enabled&&f){
-  const t=f.t,s=f.state,total=arts[s]?.total||54;
+  const t=f.t,s=f.state,total=arts[s]?.total||({slash:30,back:29,thrust:34}[s]||54);
   const envelope=ramp(t,0,13)*(1-ramp(t,total-14,total));
   if(s==='myriad'){
    const gather=1-ramp(t,18,38),release=ramp(t,18,38)*(1-ramp(t,65,83));
    focusX+=envelope*((f.x-mid)*.65*gather+f.dir*.22*release);
    focusY+=envelope*(.48*gather+.13*release);
    yaw=f.dir*envelope*(-.66*gather+.28*release);
-   distance=broad*(1-envelope*.19*gather+envelope*.04*release);
+   distance=broad*(1-envelope*.33*gather+envelope*.14*release);
+   fov=29-5*envelope*gather+5*envelope*release;
    lift=.55+envelope*(-.37*gather+.42*release);
    rate=1-envelope*(.40*gather+.19*release);
   }else{
-   const strike=ramp(t,7,19)*(1-ramp(t,total-15,total));
+   const start=arts[s]?.start||({slash:9,back:8,thrust:10}[s]||23);
+   const pull=ramp(t,start-2,start+8)*(1-ramp(t,total-15,total));
+   const strike=ramp(t,0,start-3)*(1-ramp(t,start-2,start+6));
    yaw=f.dir*envelope*(s==='ride'?.42:-.3+strike*.55);
-   distance=broad*(1-envelope*.13*(1-air*.5));
+   distance=broad*(1-.31*strike*(1-air*.5)+.10*pull);
+   fov=29-4*strike+3*pull;
    focusX+=envelope*(f.x-mid)*.20;
    lift=.55+envelope*(s==='ride'?.27:-.26);
    rate=1-.21*envelope*strike;
   }
  }
  // Offset on the near side of the fight, preserving left/right orientation.
- return {target:[focusX,focusY,0],position:[focusX+Math.sin(yaw)*distance,focusY+lift,Math.cos(yaw)*distance],rate};
+ return {target:[focusX,focusY,0],position:[focusX+Math.sin(yaw)*distance,focusY+lift,Math.cos(yaw)*distance],rate,fov};
 }
 export const cutIndex=t=>Math.floor((t-9)/15);
 export const cutting=f=>f.state==='echo'&&active(f)&&(f.t-9)%15<=8;

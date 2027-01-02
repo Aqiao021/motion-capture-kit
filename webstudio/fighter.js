@@ -152,5 +152,46 @@ export function fighter(model){
   sword.quaternion.setFromUnitVectors(new V(0,1,0),dir);
   return [h.toArray(),h.clone().addScaledVector(dir,1.03).toArray()];
  }
- return {group,sword,pose,bones:b};
+ // The catalog has shared-space skeleton trajectories. Retarget with the same IK
+ // chains as live play, retaining source hip rotation, weapon axes and foot targets.
+ function replay(frame,reset=false,advance=true){
+  if(reset){owner=null;prev=null;state={};feet=[];stride=null}
+  for(const [o,p,q] of rest){o.position.copy(p);o.quaternion.copy(q)}
+  const p=Object.fromEntries(Object.entries(frame.p).map(([k,v])=>[k,new V(...v)]));
+  const axis=euler(0,Math.PI/2);
+  const turn=k=>axis.clone().multiply(new Q(...frame.q[k]).normalize());
+  group.position.set(p.Hips.x,0,p.Hips.z);group.quaternion.copy(axis);
+  group.updateMatrixWorld(true);
+  b.Hips.position.copy(b.Hips.parent.worldToLocal(p.Hips.clone()));
+  orient(b.Hips,turn('Hips'));orient(b.Spine,turn('Chest'));orient(b.Head,turn('Head'));
+  for(const side of ['Left','Right']){
+   const pole=(a,c,end)=>p[c].clone().sub(p[a]).projectOnPlane(p[end].clone().sub(p[a]).normalize());
+   const f=side+'Foot',l=side+'Leg',u=side+'UpLeg';
+   solve(b[u],b[l],b[f],p[f],pole(u,l,f));orient(b[f],turn(f));
+   const a=side+'Arm',e=side+'ForeArm',h=side+'Hand';
+   const gripped=side==='Right'&&frame.weapon&&p[h].distanceTo(new V(...frame.weapon[0]))<.22;
+   const grip=gripped?new V(...frame.weapon[0]):p[h];
+   // Compensate shoulder proportions conservatively before solving a shared weapon grip.
+   if(gripped){
+    const shoulder=pos(b[a]),reach=grip.clone().sub(shoulder);
+    const length=pos(b[e]).distanceTo(shoulder)+pos(b[h]).distanceTo(pos(b[e]));
+    const excess=Math.max(0,reach.length()-length+.001);
+    if(excess>0){
+     const shift=Math.min(.065,excess);
+     b[a].position.copy(b[a].parent.worldToLocal(shoulder.addScaledVector(reach.normalize(),shift)));
+     const stretch=Math.min(1.15,Math.max(1,(grip.distanceTo(pos(b[a]))+.001)/length));
+     b[e].position.multiplyScalar(stretch);b[h].position.multiplyScalar(stretch);
+    }
+   }
+   solve(b[a],b[e],b[h],grip,pole(a,e,h));
+  }
+  if(cloth.length&&advance)simulate(b,cloth,state,.6,true);
+  sword.visible=!!frame.weapon;
+  if(!frame.weapon)return null;
+  const [h,tip]=frame.weapon.map(v=>new V(...v)),dir=tip.clone().sub(h);
+  sword.position.copy(h);sword.quaternion.setFromUnitVectors(new V(0,1,0),dir.clone().normalize());
+  sword.scale.set(1,dir.length()/1.03,1);
+  return frame.weapon;
+ }
+ return {group,sword,pose,replay,bones:b};
 }
