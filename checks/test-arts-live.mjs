@@ -10,7 +10,7 @@ assert.equal(sweep(blade(-2,.1),blade(2,.1),target,target,.05),null);
 const crossing=sweep(blade(-2),blade(2),blade(2),blade(-2),.04);
 assert.ok(Math.abs(crossing.time-.495)<.0001);
 
-const damage={myriad:24,ride:18,echo:27,catch:9,draw:18,ward:0};
+const damage={myriad:24,ride:18,echo:27,catch:54,draw:18,ward:0};
 assert.equal(drills.length,6);
 for(const [i,[id,gap,duration]] of drills.entries()){
  const g=new Duel(),[a,b]=g.p;
@@ -25,6 +25,7 @@ for(const [i,[id,gap,duration]] of drills.entries()){
  assert.equal(a.hp,100,id);
  assert.equal(b.hp,100-damage[id],id);
  assert.equal(peak>1,id==='ride');
+ if(id==='catch'){assert.deepEqual(a.weapons,[0,1]);assert.deepEqual(b.weapons,[null,null])}
 }
 const g=new Duel();
 g.input(0,'myriad');g.input(1,'light');

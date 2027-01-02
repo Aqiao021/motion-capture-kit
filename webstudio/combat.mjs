@@ -1,17 +1,24 @@
-import {arts,active,artPose,altitude,shield,volley,cutting,cutIndex,sweep,edge} from './techniques.mjs';
+import {arts,active,artPose,altitude,shield,volley,cutting,cutIndex,sweep,edge,closest} from './techniques.mjs';
 // One deterministic 60 Hz duel. Distances in metres, each fighter faces local +Z.
 export const moves={
  slash:{name:'横斩',start:9,end:16,total:30,damage:9,cost:7,step:.25,stun:21,push:.13},
  back:{name:'回锋',start:8,end:15,total:29,damage:10,cost:8,step:.26,stun:22,push:.15},
  thrust:{name:'追刺',start:10,end:16,total:34,damage:13,cost:10,step:.35,stun:26,push:.31},
  heavy:{name:'破势',start:23,end:32,total:54,damage:22,cost:20,step:.38,stun:35,push:.63},
+ twin:{name:'双剑·流光连斩',start:9,end:31,total:46,damage:11,cost:11,step:.35,stun:20,push:.16,windows:[[0,9,17],[1,23,31]]},
+ twinHeavy:{name:'双剑·破岳断空',start:18,end:40,total:58,damage:16,cost:23,step:.55,stun:28,push:.24,windows:[[0,18,26],[1,32,40]]},
+ palm:{name:'空手·冲掌',start:10,end:17,total:31,damage:6,cost:5,step:.58,stun:17,push:.15},
+ palmHeavy:{name:'空手·沉掌',start:20,end:28,total:44,damage:12,cost:11,step:.72,stun:25,push:.35},
  ...arts
 };
-export const labels={bind:'锁刃',pinned:'被制',idle:'待机',walk:'走位',guard:'格挡',evade:'侧闪',stun:'受击',break:'破防',recoil:'反震',ko:'倒地'};
+export const labels={bind:'锁腕夺剑',pinned:'手腕被制',idle:'待机',walk:'走位',guard:'格挡',evade:'侧闪',stun:'受击',break:'破防',recoil:'反震',ko:'倒地'};
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 export function ease(t,a,b){const v=clamp((t-a)/(b-a));return v*v*(3-2*v)}
 const fighter=d=>({dir:d,x:-d*1.02,hp:100,qi:100,state:'idle',t:0,limit:0,push:0,
- queue:[],cool:{},landed:new Set(),guard:false,move:0,combo:0,chain:0,confirm:false,spent:false,cd:0,gait:0,flash:0});
+ queue:[],cool:{},landed:new Set(),guard:false,move:0,combo:0,chain:0,confirm:false,spent:false,cd:0,gait:0,flash:0,weapons:[d===1?0:1,null],grapple:null});
+export const weaponCount=f=>f.weapons.filter(id=>id!==null).length;
+export const dual=f=>f.weapons[0]!==null&&f.weapons[1]!==null;
+export const canUse=(f,key)=>key==='ward'||(f.weapons[0]!==null&&(key!=='catch'||f.weapons[1]===null));
 const neutral=f=>['walk','idle'].includes(f.state);
 const invincible=f=>f.state==='evade'&&f.t>=2&&f.t<=15;
 export function phase(f){
@@ -20,11 +27,25 @@ export function phase(f){
  return m.name+' · '+(f.t<m.start?'起手':f.t<=m.end?'出招':'收势');
 }
 function enter(f,state,limit=0){
- f.landed.clear();f.lock=null;f.state=state;f.t=0;f.limit=limit;f.confirm=false;f.spent=false;
+ f.landed.clear();f.lock=null;f.releaseGrip=null;f.state=state;f.t=0;f.limit=limit;f.confirm=false;f.spent=false;
 }
 export function bladePose(f){
  const t=f.t,m=moves[f.state],s=f.state;
  let x=-.26,y=1.06,z=.31,az=6,el=53,lean=6,twist=-15,drop=.055,side=0;
+ if(m?.windows){
+  const p=dualPose(f,0),u=ease(t,2,8)*(1-ease(t,m.end,m.total));
+  return {...p,side:0,drop:.055+.115*u,lean:6+13*u,twist:dualTwist(f)};
+ }
+ if(s==='palm'||s==='palmHeavy'){
+  const u=ease(t,m.start-6,m.start+2)*(1-ease(t,m.end,m.total-3));
+  const w=ease(t,0,m.start-6)*(1-ease(t,m.end,m.total));
+  return {x:-.25+.18*u,y:1.15+.07*u,z:.22-.12*w+.49*u,az:8,el:4,lean:6+23*u,twist:-15+44*u,drop:.055+.13*w,side:0};
+ }
+ if(s==='bind'||s==='pinned'){
+  const u=ease(f.grapple?.t||t,1,10),v=ease(f.grapple?.t||t,10,22);
+  return {x:-.28,y:1.04+.09*u,z:.20-.1*v,az:-55-12*u,el:63,lean:6+13*u-8*v,
+   twist:(s==='bind'?-28:23)*u+(s==='bind'?18:-22)*v,drop:.055+.095*u,side:0};
+ }
  if(arts[s]&&s!=='draw')return artPose(f,{x,y,z,az,el,lean,twist,drop,side});
  if(m){
   const u=ease(t,m.start-3,m.end+2),w=ease(t,0,m.start-2)*(1-ease(t,m.end,m.total));
@@ -55,14 +76,51 @@ export function bladePose(f){
   const w=ease(t,0,4)*(s==='ko'?1:1-ease(t,5,f.limit));
   lean-=w*(s==='break'?44:27);twist+=w*37;drop+=w*.14;y+=.29*w;el+=49*w;
  }
+ if(f.weapons&&f.weapons[0]===null&&neutral(f)){x=-.20;y=1.17;z=.42;az=8;el=8}
  return {x,y,z,az,el,lean,twist,drop,side};
 }
-// Swept weapon samples against a vertical torso capsule, including fast cuts.
-export function sword(f){
- const {x,y,z,az,el,side}=bladePose(f),d=f.dir,a=az*Math.PI/180,b=el*Math.PI/180;
- const h=[f.x+d*z,y+altitude(f),-d*(x+side)];
+// Two staggered attacks use separate hand poses and independent active windows.
+export function dualPose(f,slot){
+ const sign=slot===0?-1:1,m=moves[f.state],win=m?.windows?.find(w=>w[0]===slot);
+ let x=sign*.34,y=1.10,z=.30,az=sign*38,el=59;
+ if(win){
+  const [_,start,end]=win,t=f.t,heavy=f.state==='twinHeavy';
+  const w=ease(t,start-9,start-2)*(1-ease(t,end,end+10));
+  const arc=2*ease(t,start-3,end+2)-1;
+  x=sign*(.31-.29*arc*w);z=.30+.27*w-.11*w*arc*arc;
+  y=1.10+w*(heavy?.27-.31*arc:.10+.13*arc);
+  az=sign*38*(1-w)-sign*arc*(heavy?86:80)*w;
+  el=59*(1-w)+w*(heavy?30-63*arc:arc*13);
+ }else if(f.state==='guard'){x=sign*.17;y=1.04;z=.39;az=sign*77;el=68}
+ return {x,y,z,az,el};
+}
+function dualTwist(f){
+ const m=moves[f.state];let v=-12;
+ for(const [slot,start,end] of m.windows)v+=(slot===0?1:-1)*44*ease(f.t,start-6,start+2)*(1-ease(f.t,end,end+9));
+ return v;
+}
+function axisFromPose(f,p,len){
+ const d=f.dir,a=p.az*Math.PI/180,b=p.el*Math.PI/180;
+ const h=[f.x+d*p.z,p.y+altitude(f),-d*(p.x+(p.side||0))];
  const v=[d*Math.cos(a)*Math.cos(b),Math.sin(b),-d*Math.sin(a)*Math.cos(b)];
- return [h,h.map((x,i)=>x+v[i]*1.03)];
+ return [h,h.map((x,i)=>x+v[i]*len)];
+}
+export function sword(f){
+ const g=f.grapple;
+ if(f.state==='pinned'&&g?.slot===0)return g.axis;
+ return axisFromPose(f,bladePose(f),f.weapons?.[0]===null?.16:1.03);
+}
+export function leftSword(f){
+ if(f.state==='bind'&&f.grapple)return f.grapple.axis;
+ if(f.state==='pinned'&&f.grapple?.slot===1)return f.grapple.axis;
+ return axisFromPose(f,dualPose(f,1),1.03);
+}
+function strikeSegments(f){
+ const m=moves[f.state];
+ if(m?.windows)return m.windows.filter(([slot,start,end])=>f.t>=start&&f.t<=end&&f.weapons[slot]!==null&&!f.landed.has(slot))
+  .map(([slot])=>({old:slot===0?f.previous:f.previousLeft,now:slot===0?f.blade:f.leftBlade,id:slot,slot,armed:true}));
+ if(f.state==='myriad'||!m?.damage)return [];
+ return [{old:f.previous,now:f.blade,id:f.state==='echo'?cutIndex(f.t):0,slot:0,armed:f.weapons[0]!==null}];
 }
 function torso(f){
  const p=bladePose(f),y=altitude(f)-p.drop,z=-f.dir*p.side;
@@ -71,39 +129,43 @@ function torso(f){
 function contact(a,b){
  const ranged=a.state==='myriad';
  let best=null;
- function check(old,cur,id){
+ function check(old,cur,id,slot,armed){
   const test=(u,v,r,type)=>{
    const h=sweep(old,cur,u,v,r);
-   if(h&&(!best||h.time<best.time))best={...h,type,id};
+   if(h&&(!best||h.time<best.time))best={...h,type,id,slot,armed};
   };
   if(b.state==='ward'&&active(b)){
    const center=[b.x,1.08,0];
    test([center,center],[center,center],shield(b),'shield');
   }
-  if(!ranged&&b.state==='catch'&&active(b)){
-   const hand=[b.x+.41*b.dir,1.17,0];
-   test([hand,hand],[hand,hand],.20,'catch');
+  if(!ranged&&armed&&b.state==='catch'&&active(b)&&canUse(b,'catch')){
+   const hand=b.catchHand||[b.x+.41*b.dir,1.17,0],oldHand=b.oldCatchHand||hand;
+   test([oldHand,oldHand],[hand,hand],.20,'catch');
   }
-  if(!ranged&&b.state==='guard')test(edge(b.previous),edge(b.blade),.056,'guard');
+  if(!ranged&&b.state==='guard'){
+   if(b.weapons[0]!==null)test(edge(b.previous),edge(b.blade),.056,'guard');
+   if(b.weapons[1]!==null)test(edge(b.previousLeft),edge(b.leftBlade),.056,'guard');
+  }
   test(b.oldBody,b.body,.255,'body');
  }
  if(ranged){
   for(let i=0;i<24;i++){
    const id=Math.floor(i/6),age=a.t-26-id*7;
    if(age<1||age>26||a.landed.has(id))continue;
-   check(volley({...a,t:a.t-1},i),volley(a,i),id);
+   check(volley({...a,t:a.t-1},i),volley(a,i),id,null,false);
   }
- }else check(edge(a.previous),edge(a.blade),a.state==='echo'?cutIndex(a.t):0);
+ }else for(const {old,now,id,slot,armed} of strikeSegments(a))if(old&&now)check(edge(old),edge(now),id,slot,armed);
  return best;
 }
 function attacking(f){
  const m=moves[f.state];
  if(!m?.damage||f.t<m.start||f.t>m.end)return false;
+ if(m.windows)return strikeSegments(f).length>0;
  if(f.state==='echo')return cutting(f)&&!f.landed.has(cutIndex(f.t));
  return f.state==='myriad'||!f.spent;
 }
 export class Duel{
- constructor(){this.p=[fighter(1),fighter(-1)];this.frame=0;this.freeze=0;this.events=[];this.over=false}
+ constructor(){this.p=[fighter(1),fighter(-1)];this.frame=0;this.freeze=0;this.events=[];this.over=false;this.grapple=null}
  input(i,key){
   const f=this.p[i];
   if(this.over||(!['light','heavy','evade'].includes(key)&&!Object.hasOwn(arts,key)))return;
@@ -130,16 +192,19 @@ export class Duel{
   const escape=m&&(f.t<m.start-3||f.t>=m.end+4||cancel);
   if(cmd==='evade'&&(neutral(f)||f.state==='guard'||escape)&&f.qi>=16){
    f.qi-=16;f.queue.shift();enter(f,'evade',26);
-  }else if(f.guard&&neutral(f))enter(f,'guard');
+  }else if(f.guard&&neutral(f)&&weaponCount(f)>0)enter(f,'guard');
   else if(cmd&&cmd!=='evade'&&(neutral(f)||cancel)){
-   const key=cmd==='light'?({slash:'back',back:'thrust'}[f.state]||'slash'):cmd;
+   const key=cmd==='light'?(dual(f)?'twin':f.weapons[0]===null?'palm':({slash:'back',back:'thrust'}[f.state]||'slash')):
+     cmd==='heavy'?(dual(f)?'twinHeavy':f.weapons[0]===null?'palmHeavy':'heavy'):cmd;
    const next=moves[key];
    f.queue.shift();
-   if(f.qi>=next.cost&&!f.cool[key]){
+   if(Object.hasOwn(arts,key)&&!canUse(f,key)){
+    this.event(key==='catch'&&weaponCount(f)>0?'无空闲手夺剑':'需要手持剑',f,f,null);
+   }else if(f.qi>=next.cost&&!f.cool[key]){
     f.qi-=next.cost;if(next.cool)f.cool[key]=next.cool;f.cd=f.cool.draw||0;
     enter(f,key,next.total);
     const gap=this.p[1].x-this.p[0].x;
-    f.stride=Math.min(next.step,Math.max(0,gap-1.14));
+    f.stride=Math.min(next.step,Math.max(0,gap-(key.startsWith('palm')?.90:1.14)));
    }else{
     this.event(f.cool[key]?'冷却中':'体力不足',f,f,null);
    }
@@ -157,8 +222,47 @@ export class Duel{
   }
   if(f.state==='echo'&&this.p[1].x-this.p[0].x>1.17)for(const k of [9,24,39])
    f.x+=f.dir*.37*(ease(f.t,k-5,k+2)-ease(f.t-1,k-5,k+2));
+  if(moves[f.state]?.windows&&this.p[1].x-this.p[0].x>1.13){
+   const start=moves[f.state].windows[1][1];
+   f.x+=f.dir*.25*(ease(f.t,start-6,start+2)-ease(f.t-1,start-6,start+2));
+  }
   const hit=moves[f.state];
   if(hit)f.x+=f.dir*f.stride*(ease(f.t,hit.start-6,hit.start+2)-ease(f.t-1,hit.start-6,hit.start+2));
+ }
+ startGrapple(victim,captor,h){
+  const slot=h.slot,weapon=victim.weapons[slot],axis=(slot===0?victim.blade:victim.leftBlade).map(p=>p.slice());
+  const capture=closest(axis,[h.point,h.point]);
+  this.interrupt(victim,'pinned',46,0);enter(captor,'bind',34);
+  const g={victim,captor,slot,weapon,t:0,initial:axis,axis,contact:capture.s,grip:capture.point,transferred:false};
+  this.grapple=g;victim.grapple=captor.grapple=g;
+  this.freeze=5;this.event('接刃',captor,victim,h.point);
+ }
+ updateGrapple(){
+  const g=this.grapple;if(!g)return;
+  const {captor:c,victim:v}=g;
+  if(c.state!=='bind'||(!g.transferred&&v.state!=='pinned')){
+   c.grapple=v.grapple=null;this.grapple=null;return;
+  }
+  const t=++g.t,turn=ease(t,4,22),recover=ease(t,22,34);
+  const lerp=(a,b,u)=>a.map((x,i)=>x+(b[i]-x)*u);
+  const final=[(c.x+v.x)/2-c.dir*.075,1.16,-c.dir*.12],stance=[c.x+c.dir*.30,1.10,-c.dir*.34];
+  if(t===22)g.releaseHilt=final.slice();
+  const h=lerp(lerp(g.initial[0],g.releaseHilt||final,turn),stance,recover);
+  const vec=g.initial[1].map((x,i)=>x-g.initial[0][i]);
+  const finishDir=[c.dir*.48,.82,-c.dir*.30],idle=axisFromPose(c,dualPose(c,1),1.03);
+  const rest=idle[1].map((x,i)=>x-idle[0][i]);
+  const d=lerp(lerp(vec,finishDir,turn),rest,recover);
+  const n=Math.hypot(...d)||1;
+  g.axis=[h,h.map((x,i)=>x+d[i]*1.03/n)];
+  const slide=g.contact*(1-ease(t,1,10));
+  g.grip=lerp(g.axis[0],g.axis[1],slide);
+  if(t===22&&!g.transferred){
+   if(v.weapons[g.slot]!==g.weapon||c.weapons[1]!==null){c.grapple=v.grapple=null;this.grapple=null;return}
+   v.weapons[g.slot]=null;c.weapons[1]=g.weapon;g.transferred=true;
+   v.grapple=null;this.interrupt(v,'recoil',24,.31);
+   v.releaseGrip={point:g.axis[0].slice(),slot:g.slot};
+   this.freeze=3;this.event('夺剑',c,v,g.axis[0]);
+  }
  }
  tick(){
   this.events=[];
@@ -166,7 +270,8 @@ export class Duel{
    for(const f of this.p){
     if(f.state==='ko')f.t=Math.min(45,f.t+1);
     else if(f.limit&&++f.t>=f.limit)enter(f,'idle');
-    this.pose?.(f);
+    f.blade=this.pose?this.pose(f):sword(f);
+    if(!this.pose)f.leftBlade=leftSword(f);
    }
    return;
   }
@@ -177,13 +282,20 @@ export class Duel{
   l.x=clamp(l.x,-3.6,2.75);r.x=clamp(r.x,-2.75,3.6);
   if(r.x-l.x<.85){const x=(l.x+r.x)/2;l.x=x-.425;r.x=x+.425}
   l.gap=r.gap=r.x-l.x;l.high=r.state==='heavy';r.high=l.state==='heavy';
+  this.updateGrapple();
   for(const f of this.p){
-   f.previous=f.blade;f.oldBody=f.body;
+   f.previous=f.blade;f.previousLeft=f.leftBlade;f.oldBody=f.body;f.oldCatchHand=f.catchHand;
+   f.leftBlade=null;f.catchHand=null;
    f.blade=this.pose?this.pose(f):sword(f);f.previous??=f.blade;
+   f.leftBlade??=leftSword(f);f.previousLeft??=f.leftBlade;
    f.body=torso(f);f.oldBody??=f.body;
   }
-  const both=attacking(l)&&attacking(r)&&l.state!=='myriad'&&r.state!=='myriad';
-  const clash=both&&sweep(edge(l.previous),edge(l.blade),edge(r.previous),edge(r.blade),.054);
+  let clash=null;
+  if(attacking(l)&&attacking(r))for(const a of strikeSegments(l))for(const b of strikeSegments(r)){
+   if(!a.armed||!b.armed)continue;
+   const h=sweep(edge(a.old),edge(a.now),edge(b.old),edge(b.now),.054);
+   if(h&&(!clash||h.time<clash.time))clash=h;
+  }
   const hits=[];
   for(const [a,b] of [[l,r],[r,l]]){
    const m=moves[a.state];
@@ -194,7 +306,7 @@ export class Duel{
    for(const f of this.p)this.interrupt(f,'recoil',16,.23);
    this.freeze=4;this.event('交锋',l,r,clash.point);return;
   }
-  if(hits.length===2&&Math.abs(hits[0][2].time-hits[1][2].time)<.001){
+  if(hits.length===2&&hits.every(h=>h[2].type==='body')&&Math.abs(hits[0][2].time-hits[1][2].time)<.001){
    for(const [a,b,h,m] of hits){
     b.hp=Math.max(0,b.hp-m.damage);b.flash=10;
     this.interrupt(b,b.hp?'stun':'ko',m.stun,m.push);
@@ -212,9 +324,7 @@ export class Duel{
     this.freeze=3;this.event('护体',b,a,p);return;
    }
    if(h.type==='catch'){
-    this.interrupt(a,'pinned',44,0);enter(b,'bind',18);
-    b.lock=p;a.lock=a.blade;
-    this.freeze=5;this.event('接刃',b,a,p);return;
+    this.startGrapple(a,b,h);return;
    }
    if(h.type==='guard'){
     if(b.t<=6){
@@ -224,12 +334,12 @@ export class Duel{
     b.qi=Math.max(0,b.qi-(a.state==='heavy'?55:23));
     if(b.qi>0){this.interrupt(a,'recoil',13,.15);b.push=.14;this.freeze=3;this.event('格挡',a,b,p);return}
    }
-   const broken=h.type==='guard',counter=!!moves[b.state];
+   const broken=h.type==='guard',counter=!!moves[b.state],twin=!!m.windows;
    b.hp=Math.max(0,b.hp-m.damage);b.flash=10;
    this.interrupt(b,!b.hp?'ko':broken?'break':'stun',broken?55:m.stun,m.push);
    a.confirm=true;a.combo++;a.chain=46;
-   this.freeze=a.state==='heavy'?6:3;
-   this.event(!b.hp?'胜负已分':broken?'破防':counter?'打断':'命中',a,b,p,m.damage);
+   this.freeze=(a.state==='heavy'||a.state==='twinHeavy')?6:3;
+   this.event(!b.hp?'胜负已分':broken?'破防':twin?(h.slot===0?'右剑命中':'左剑命中'):counter?'打断':'命中',a,b,p,m.damage);
    if(!b.hp)this.over=true;
   }
  }
@@ -239,15 +349,15 @@ export function opponent(game,mode){
  b.move=0;b.guard=mode==='guard';
  if(mode!=='duel'||game.over||game.freeze||!neutral(b))return;
  const d=b.x-a.x;
- if(d>1.65){b.move=-1;return}
- if(game.frame%9===0&&!b.queue.length)game.input(1,['heavy','light','light','draw'][Math.floor(game.frame/39)%4]);
+ if(d>(weaponCount(b)?1.65:1.19)){b.move=-1;return}
+ if(game.frame%9===0&&!b.queue.length)game.input(1,(weaponCount(b)?['heavy','light','light','draw']:['light','heavy','light','heavy'])[Math.floor(game.frame/39)%4]);
 }
 
 
 // Exercises use the same inputs and collision path as live play.
 export const drills=[
  ['myriad',3.1,110],['ride',3.05,85],['echo',1.72,94],
- ['catch',1.56,80],['draw',2.48,74],['ward',3.1,108]
+ ['catch',1.56,230],['draw',2.48,74],['ward',3.1,108]
 ];
 export function drillInput(g,i,t){
  const [key]=drills[i];
@@ -256,6 +366,12 @@ export function drillInput(g,i,t){
   if(key==='catch')g.input(1,'light');
   if(key==='ward')g.input(1,'myriad');
  }
- if(key==='catch'&&t===45)g.input(0,'light');
+ if(key==='catch'&&t>35){
+  const [a,b]=g.p;
+  if(dual(a)&&neutral(a)&&!a.queue.length){
+   if(!a.demoCuts){g.input(0,'light');a.demoCuts=1}
+   else if(a.demoCuts===1){if(b.x-a.x>1.55)a.move=1;else{a.move=0;g.input(0,'heavy');a.demoCuts=2}}
+  }
+ }
  if(key==='ride'){g.p[0].move=t<37?1:-1;if(t===61)g.input(0,'draw')}
 }

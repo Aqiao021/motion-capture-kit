@@ -1,9 +1,9 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {Duel,opponent,phase,drills,drillInput} from './combat.mjs';
+import {Duel,opponent,phase,drills,drillInput,weaponCount,canUse} from './combat.mjs';
 import {arts,volley,shield,altitude,cutting,cinema,ramp,closest} from './techniques.mjs';
 import {sampleReplay,replayShot,contactCue,impactKick} from './replay.mjs';
-import {fighter} from './fighter.js';
+import {fighter,syncWeapons} from './fighter.js';
 const $=id=>document.getElementById(id),container=$('stage'),V=T.Vector3;
 const world=new T.Scene(),camera=new T.PerspectiveCamera(29,1,.1,85);
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true});
@@ -46,7 +46,7 @@ const shadows=[0,1].map(()=>{
  o.rotation.x=-Math.PI/2;o.scale.y=.48;o.material.transparent=true;o.material.opacity=.5;return o;
 });
 const rigs=[],trails=[],sparks=[];
-let exercise=-1,game,running=false,demo=false,timer=0,shake=0,msg=0,step=0,ready=false;
+let singleExercise=false,exercise=-1,game,running=false,demo=false,timer=0,shake=0,msg=0,step=0,ready=false;
 let library=null,reel=null,reelFrame=0,reelPoses=[],reelIndex=-1,reelHold=0;
 let lastImpact=-100,impactStrength=0,audioContext=null;
 const held=new Set(),buttons=new Map();
@@ -148,9 +148,9 @@ function clearKeys(){held.clear();for(const b of buttons.values())b.classList.re
 function pause(){
  $('status').textContent='暂停';running=false;clearKeys();notify('已暂停 · 按 P 继续',0);
 }
-function reset(show=false,index=-1){
+function reset(show=false,index=-1,only=false){
  if(!ready)return;
- clearKeys();fade(true);reel=null;reelHold=0;lastImpact=-100;game=new Duel();step=0;timer=0;shake=0;exercise=index;demo=show;running=show;
+ clearKeys();fade(true);reel=null;reelHold=0;lastImpact=-100;game=new Duel();step=0;timer=0;shake=0;exercise=index;singleExercise=only;demo=show;running=show;
  for(const fx of [...trails,...sparks]){world.remove(fx);fx.geometry.dispose();fx.material.dispose()}
  trails.length=sparks.length=0;
  const gap=index>=0?drills[index][1]:1.56;
@@ -160,10 +160,12 @@ function reset(show=false,index=-1){
   rigs[j].group.visible=true;shadows[j].visible=true;shadows[j].position.z=0;f.blade=game.pose(f);effects(f,j);shadows[j].position.x=f.x;rigs[j].light.intensity=0;
   $('n'+j).textContent=rigs[j].label;
  }
+ syncWeapons(rigs,game.p);
  $('libraryDemo').textContent='动作库演练';
  $('demo').textContent=demo?'退出演示':'招式演示';
- $('artsDemo').textContent=index>=0?'下一招':'六招演示';
- if(index>=0)notify(arts[drills[index][0]].name,16);else notify(show?'横斩 · 回锋 · 破势':'按 J 起手',show?14:0);hud();
+ $('artsDemo').textContent=index>=0&&!only?'下一招':'六招演示';
+ $('disarmDemo').textContent=only?'重演夺剑':'夺剑反杀';
+ if(index>=0)notify(only?'接刃 · 夺剑 · 双剑反击':arts[drills[index][0]].name,25);else notify(show?'横斩 · 回锋 · 破势':'按 J 起手',show?14:0);hud();
 }
 function down(k){
  if(!ready)return;
@@ -171,7 +173,15 @@ function down(k){
  if(k==='r'){reset();return}
  if(k==='p'){if(game.over&&!reel)return;if(running)pause();else{running=true;notify('',0)}return}
  if(!buttons.has(k)||held.has(k))return;
- if(demo)reset();
+ if(demo){
+  if(reel)reset(); // authored replay has no live combat state
+  else{
+   demo=false;exercise=-1;singleExercise=false;clearKeys();
+   for(const f of game.p){f.move=0;f.guard=false}
+   $('artsDemo').textContent='六招演示';$('disarmDemo').textContent='夺剑反杀';$('demo').textContent='招式演示';
+   notify('已接管当前战斗',24);
+  }
+ }
  if(game.over)return;
  if(!running)notify('',0);
  running=true;held.add(k);buttons.get(k).classList.add('on');
@@ -204,20 +214,26 @@ $('libraryDemo').onclick=()=>{if(ready)startReel(reel?reelIndex+1:Number($('libr
 $('libraryClip').onchange=()=>{if(ready){$('libraryClip').blur();startReel(Number($('libraryClip').value))}};
 $('sound').onchange=unlockSound;
 $('artsDemo').onclick=()=>{unlockSound();reset(true,(exercise+1)%drills.length)};
+$('disarmDemo').onclick=()=>{unlockSound();reset(true,drills.findIndex(d=>d[0]==='catch'),true)};
 function hud(){
  for(const [i,f] of game.p.entries()){
   $('hp'+i).style.width=f.hp+'%';$('qi'+i).style.width=f.qi+'%';
   $('s'+i).textContent=phase(f)+'  '+f.hp;
+  $('w'+i).textContent=['空手','单剑','双剑'][weaponCount(f)];
  }
  const a=game.p[0];
  skillKeys.forEach((id,j)=>{
   const b=buttons.get(String(j+1)),cd=a.cool[id]||0;
-  b.lastElementChild.textContent=cd?(cd/60).toFixed(1)+' s':arts[id].cost+' 气';
-  b.classList.toggle('dim',!!cd||a.qi<arts[id].cost);
+  b.lastElementChild.textContent=!canUse(a,id)?(id==='catch'&&weaponCount(a)?'需空闲左手':'缺剑'):cd?(cd/60).toFixed(1)+' s':arts[id].cost+' 气';
+  b.classList.toggle('dim',!!cd||a.qi<arts[id].cost||!canUse(a,id));
   b.classList.toggle('casting',a.state===id);
  });
+ const names=['冲掌','轻击','双剑连斩'],heavies=['沉掌','重击','双剑破岳'];
+ for(const [k,key,label] of [['j','J',names[weaponCount(a)]],['k','K',heavies[weaponCount(a)]]]){
+  const b=buttons.get(k),v='<b>'+key+'</b>'+label;if(b.innerHTML!==v)b.innerHTML=v;
+ }
  $('status').textContent=demo?'招式演示':a.combo>1?a.combo+' 连击':running?'对练中':'待命';
- $('hint').textContent=game.over?'按 R 再战':demo?'按任一招式键接管并重新开局':
+ $('hint').textContent=game.over?'按 R 再战':demo?(singleExercise?'按 J / K 接管当前战斗 · 已夺剑时直接使用双剑':'按任一招式键接管当前战斗'):
    (a.confirm?'命中 · 可衔接下一招':'间距 '+(game.p[1].x-a.x).toFixed(2)+' m')+'　|　'+
    (a.cd?'瞬斩 '+(a.cd/60).toFixed(1)+' s':'瞬斩就绪')+'　|　'+(a.queue.length?'已预输入 '+a.queue.length+' 招':'体力 '+Math.floor(a.qi));
 }
@@ -258,9 +274,10 @@ function feedback(e){
  if(!e.point){if(!e.from)notify(e.type,22);return}
  const end=game.over;
  notify(end?(game.p.every(f=>f.hp===0)?'平局':rigs[e.from].label+' 胜'):e.type+(e.damage?'  −'+e.damage:''),end?0:22);
- const metal=/交锋|格挡|弹反|接刃|护体/.test(e.type);
- const strength=e.damage>=18?1.35:e.damage>=9?1:.66;
+ const metal=/交锋|格挡|弹反|接刃|夺剑|护体/.test(e.type);
+ const strength=e.type==='夺剑'?1.4:e.damage>=18?1.35:e.damage>=9?1:.66;
  shake=strength*.1;burst(e.point,metal?Math.max(.9,strength):strength,metal);
+ if(e.type==='夺剑')notify('夺剑成功 · 双剑架势',40);
 }
 function decayEffects(){
  for(const list of [sparks,trails])for(let i=list.length-1;i>=0;i--){
@@ -277,7 +294,7 @@ function drawReel(resetRig=false){
  for(let i=0;i<rigs.length;i++){
   const pose=reelPoses[i];rigs[i].group.visible=!!pose;
   if(!pose){rigs[i].sword.visible=false;shadows[i].visible=false;continue}
-  rigs[i].replay(pose,resetRig);shadows[i].visible=true;shadows[i].position.x=pose.p.Hips[0];shadows[i].position.z=pose.p.Hips[2];
+  $('w'+i).textContent=pose.weapon?'单剑':'空手';rigs[i].replay(pose,resetRig);shadows[i].visible=true;shadows[i].position.x=pose.p.Hips[0];shadows[i].position.z=pose.p.Hips[2];
  }
 }
 function startReel(index){
@@ -321,7 +338,7 @@ function update(){
  if(reel){updateReel();return}
  const [a,b]=game.p;
  if(exercise>=0){
-  if(step>=drills[exercise][2]){reset(true,(exercise+1)%drills.length);return}
+  if(step>=drills[exercise][2]){reset(true,singleExercise?exercise:(exercise+1)%drills.length,singleExercise);return}
   drillInput(game,exercise,step);
  }else if(demo){
   if(sequence[step])game.input(0,sequence[step]);
@@ -334,16 +351,23 @@ function update(){
  step++;
  if(msg&&!--msg)notify('',0);
  const heldFrame=!!game.freeze;
- game.tick();if(!heldFrame)fade();
+ game.tick();syncWeapons(rigs,game.p);if(!heldFrame)fade();
  for(const e of game.events)feedback(e);
  for(const [i,f] of game.p.entries()){
   const rig=rigs[i];shadows[i].position.x=f.x;
   effects(f,i);
   if(!heldFrame&&f.state==='echo'&&[7,11,22,26,37,41].includes(f.t))snapshot(rig);
-  if(f.previous&&f.blade&&!heldFrame&&(cutting(f)||['slash','back','heavy','thrust','draw'].includes(f.state))){
-   const g=new T.BufferGeometry().setFromPoints([f.previous[0],f.previous[1],f.blade[1],f.blade[0]].map(p=>new V(...p)));
+  // Both blades leave their own swept ribbons, using the corresponding weapon identity.
+  const arcs=[];
+  if(!heldFrame&&(cutting(f)||['slash','back','heavy','thrust','draw','twin','twinHeavy'].includes(f.state))){
+   if(f.weapons[0]!==null)arcs.push([f.previous,f.blade,f.weapons[0]]);
+   if(f.weapons[1]!==null&&['twin','twinHeavy'].includes(f.state))arcs.push([f.previousLeft,f.leftBlade,f.weapons[1]]);
+  }
+  for(const [old,now,id] of arcs){
+   if(!old||!now||new V(...old[1]).distanceTo(new V(...now[1]))<.022)continue;
+   const g=new T.BufferGeometry().setFromPoints([old[0],old[1],now[1],now[0]].map(p=>new V(...p)));
    g.setIndex([0,1,2,0,2,3]);
-   const o=shape(g,i?0xffc073:0x91faff,0,0,0);o.material.transparent=true;o.material.depthWrite=false;o.life=6;trails.push(o);
+   const o=shape(g,id?0xffc073:0x91faff,0,0,0);o.material.transparent=true;o.material.depthWrite=false;o.life=8;trails.push(o);
   }
   rig.light.intensity=f.flash*.24;rig.light.position.set(f.x,1.2,.5);
  }
@@ -409,10 +433,10 @@ async function load(){
  const loader=new GLTFLoader();
  for(const [name,label] of [['hero','云清霜'],['rival','谢无尘']]){
   let r,display=label;
-  try{r=fighter((await loader.loadAsync('/assets/'+name+'.glb')).scene)}
+  try{r=fighter((await loader.loadAsync('/assets/'+name+'.glb')).scene,name==='hero'?0xd5c58d:0xb98552)}
   catch(error){
    console.warn(error);
-   r=fighter(practice(name==='hero'?0x74ddce:0xf19163));
+   r=fighter(practice(name==='hero'?0x74ddce:0xf19163),name==='hero'?0xd5c58d:0xb98552);
    display=name==='hero'?'青方人偶':'赤方人偶';
   }
   r.label=display;r.light=new T.PointLight(0xffa05b,0,2);

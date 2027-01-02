@@ -1,7 +1,7 @@
 import {altitude,ramp} from './techniques.mjs';
 import * as T from 'three';
 import {dress,simulate} from './drape.js';
-import {bladePose,ease,moves} from './combat.mjs';
+import {bladePose,dualPose,ease,moves} from './combat.mjs';
 const V=T.Vector3,Q=T.Quaternion;
 const pos=b=>b.getWorldPosition(new V()),rot=b=>b.getWorldQuaternion(new Q());
 const orient=(bone,q)=>bone.quaternion.copy(rot(bone.parent).invert().multiply(q));
@@ -24,7 +24,7 @@ for(const [word,s] of [['Left','L'],['Right','R']]){
  for(const [a,b] of Object.entries({Arm:'Arm',ForeArm:'Elbow',Hand:'Hand',UpLeg:'Thigh',Leg:'Knee',Foot:'Foot'}))
   names[word+a]=b+'_'+s;
 }
-export function fighter(model){
+export function fighter(model,hiltColor=0xf9ba5b){
  const group=new T.Group();group.add(model);
  const b=Object.fromEntries(Object.entries(names).map(([key,n])=>[key,model.getObjectByName(n)]));
  if(Object.values(b).some(x=>!x?.isBone))throw Error('需要战斗绑定版人形骨架');
@@ -38,13 +38,13 @@ export function fighter(model){
   if(o.isMesh)o.frustumCulled=false;
  });
  const sword=new T.Group(),steel=new T.MeshStandardMaterial({color:0xe1f9ff,metalness:.3,roughness:.3});
- const gold=new T.MeshStandardMaterial({color:0xf9ba5b});
+ const gold=new T.MeshStandardMaterial({color:hiltColor});
  for(const [length,width,y,mat] of [[.86,.024,.55,steel],[.24,.022,0,gold],[.032,.094,.115,gold]]){
   const m=new T.Mesh(new T.CylinderGeometry(y===.55?.007:width,width,length,8),mat);
   m.position.y=y;sword.add(m);
  }
  const tip=new T.Mesh(new T.ConeGeometry(.01,.1,6),steel);tip.position.y=1.03;sword.add(tip);
- let state={},prev,owner,feet=[],stride=null;
+ let state={},prev,prevLeft,owner,feet=[],stride=null;
  // A planted ankle stays in world coordinates. Only the swing foot chases a
  // moving target, with a short airborne phase for dashes and large knockback.
  function plan(f,targets,air){
@@ -69,7 +69,7 @@ export function fighter(model){
   return feet;
  }
  function pose(f){
-  if(owner!==f){owner=f;prev=null;state={};feet=[];stride=null}
+  if(owner!==f){owner=f;prev=prevLeft=null;state={};feet=[];stride=null}
   for(const [o,p,q] of rest){o.position.copy(p);o.quaternion.copy(q)}
   const raw=bladePose(f),p={...raw};
   if(prev)for(const key in p){
@@ -78,6 +78,10 @@ export function fighter(model){
    p[key]=T.MathUtils.lerp(prev[key],raw[key],factor);
   }
   prev=p;
+  const left=dualPose(f,1);
+  if(prevLeft)for(const k in left)left[k]=T.MathUtils.lerp(prevLeft[k],left[k],moves[f.state]?.windows ? .88 : .48);
+  prevLeft=left;
+
   const rad=Math.PI/180,face=euler(0,f.dir*Math.PI/2),ko=f.state==='ko'?ease(f.t,0,24):0;
   const flying=f.state==='ride',lift=altitude(f);
   const dash=f.state==='draw'?Math.sin(Math.PI*ramp(f.t,9,20)):0;
@@ -113,32 +117,52 @@ export function fighter(model){
    orient(foot,face.clone().multiply(euler(-ko*.8,s*.13)));
    const arm=b[name+'Arm'],elbow=b[name+'ForeArm'],hand=b[name+'Hand'];
    const goal=s<0?local(p.x,p.y-ko*.68,p.z):local(.3+p.twist*.002,1.14-p.drop*.65-ko*.68,.28-p.twist*.004);
+   const slot=s<0?0:1,g=f.grapple;
+   if(s>0&&f.weapons?.[1]!==null)goal.copy(local(left.x,left.y-ko*.68,left.z));
    if(f.state==='myriad'&&s>0){
     const t=f.t,wind=ramp(t,0,9)*(1-ramp(t,14,23)),lift=ramp(t,7,22)*(1-ramp(t,27,36));
     const release=ramp(t,23,36)*(1-ramp(t,52,86));
     goal.add(relative(.20*wind+.15*lift, .16*lift-.13*release, -.14*wind+.22*release));
    }
    if(flying)goal.copy(local(s*.57,1.2+s*.08,.1));
-   if(f.state==='catch')goal.copy(local(s*.046,1.13,.41));
-   if(f.state==='bind')goal.fromArray(f.lock).add(relative(.04*s,-.04,0));
-   if(f.state==='pinned'&&s<0)goal.fromArray(f.lock[0]);
+   if(f.state==='catch'&&s>0)goal.copy(local(.046,1.17,.41));
+   const shared=g&&((f.state==='bind'&&s>0)||(f.state==='pinned'&&slot===g.slot));
+   const releasing=f.state==='recoil'&&f.releaseGrip?.slot===slot&&f.t<11;
+   if(shared||releasing){
+    if(shared)goal.fromArray(f.state==='bind'?g.grip:g.axis[0]);
+    else{
+     const u=ramp(f.t,0,10);
+     goal.lerp(new V(...f.releaseGrip.point),1-u);
+     goal.y+=.08*Math.sin(Math.PI*u);
+    }
+    // A small clavicle reach and proportion correction preserve the common grip.
+    const origin=pos(arm),reach=goal.clone().sub(origin);
+    const length=pos(elbow).distanceTo(origin)+pos(hand).distanceTo(pos(elbow));
+    const excess=Math.max(0,reach.length()-length+.001);
+    if(excess>0){
+     const shift=Math.min(.08,excess);
+     arm.position.copy(arm.parent.worldToLocal(origin.addScaledVector(reach.normalize(),shift)));
+     const stretch=Math.min(1.18,Math.max(1,(goal.distanceTo(pos(arm))+.001)/length));
+     elbow.position.multiplyScalar(stretch);hand.position.multiplyScalar(stretch);
+    }
+   }
    solve(arm,elbow,hand,goal,relative(s*.78,-1,-.42));
   }
+  f.catchHand=pos(b.LeftHand).toArray();
   if(cloth.length)simulate(b,cloth,state,.6,true);
-  sword.visible=!['catch','bind'].includes(f.state);
-  const h=pos(b.RightHand);
+  const h=pos(b.RightHand),lh=pos(b.LeftHand);
+  const direction=pose=>relative(Math.sin(pose.az*rad)*Math.cos(pose.el*rad),Math.sin(pose.el*rad),Math.cos(pose.az*rad)*Math.cos(pose.el*rad));
+  let leftAxis=[lh.toArray(),lh.clone().addScaledVector(direction(left),1.03).toArray()];
+  if(f.grapple&&(f.state==='bind'||f.state==='pinned'&&f.grapple.slot===1))leftAxis=f.grapple.axis;
+  f.leftBlade=leftAxis;
   if(flying){
    h.copy(local(0,.017,-.45));
-   sword.position.copy(h);
-   sword.quaternion.setFromUnitVectors(new V(0,1,0),relative(0,0,1));
-   sword.scale.set(3.6,1.19,3.6);
    return [h.toArray(),h.clone().add(relative(0,0,1.22)).toArray()];
   }
-  sword.scale.setScalar(1);
-  const dir=relative(Math.sin(p.az*rad)*Math.cos(p.el*rad),Math.sin(p.el*rad),Math.cos(p.az*rad)*Math.cos(p.el*rad));
-  if(f.state==='pinned')dir.fromArray(f.lock[1]).sub(h).normalize();
-  // Keep the follow-through beside the opponent, even at minimum range.
-  if(f.spent&&f.gap&&moves[f.state]){
+  const dir=direction(p);
+  if(f.state==='pinned'&&f.grapple?.slot===0)return f.grapple.axis;
+  // Keep a completed single-sword follow-through beside the opponent.
+  if(f.spent&&f.gap&&moves[f.state]&&!moves[f.state].windows&&f.weapons[0]!==null){
    const dx=f.x+f.dir*f.gap-h.x,dz=-h.z;
    const d=Math.hypot(dx,dz),flat=Math.hypot(dir.x,dir.z);
    const along=(dx*dir.x+dz*dir.z)/(flat*flat+1e-8);
@@ -148,14 +172,12 @@ export function fighter(model){
     dir.z=flat*(dz*Math.cos(turn)+dx*Math.sin(turn))/d;
    }
   }
-  sword.position.copy(h);
-  sword.quaternion.setFromUnitVectors(new V(0,1,0),dir);
-  return [h.toArray(),h.clone().addScaledVector(dir,1.03).toArray()];
+  return [h.toArray(),h.clone().addScaledVector(dir,f.weapons[0]===null?.16:1.03).toArray()];
  }
  // The catalog has shared-space skeleton trajectories. Retarget with the same IK
  // chains as live play, retaining source hip rotation, weapon axes and foot targets.
  function replay(frame,reset=false,advance=true){
-  if(reset){owner=null;prev=null;state={};feet=[];stride=null}
+  if(reset){owner=null;prev=prevLeft=null;state={};feet=[];stride=null}
   for(const [o,p,q] of rest){o.position.copy(p);o.quaternion.copy(q)}
   const p=Object.fromEntries(Object.entries(frame.p).map(([k,v])=>[k,new V(...v)]));
   const axis=euler(0,Math.PI/2);
@@ -194,4 +216,19 @@ export function fighter(model){
   return frame.weapon;
  }
  return {group,sword,pose,replay,bones:b};
+}
+
+// Each original weapon has precisely one mesh. The owner may change; the mesh is reused.
+export function syncWeapons(rigs,fighters){
+ for(const r of rigs)r.sword.visible=false;
+ for(const f of fighters)for(let slot=0;slot<2;slot++){
+  const id=f.weapons[slot],axis=slot===0?f.blade:f.leftBlade;
+  if(id===null||!axis||!rigs[id])continue;
+  const mesh=rigs[id].sword,[h,tip]=axis.map(v=>new V(...v)),dir=tip.clone().sub(h);
+  mesh.visible=true;mesh.position.copy(h);
+  mesh.quaternion.setFromUnitVectors(new V(0,1,0),dir.clone().normalize());
+  const flying=f.state==='ride'&&slot===0;
+  mesh.scale.set(flying?3.6:1,dir.length()/1.03,flying?3.6:1);
+  mesh.userData.owner=f.dir;mesh.userData.slot=slot;
+ }
 }

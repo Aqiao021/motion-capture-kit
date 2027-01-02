@@ -42,7 +42,7 @@ for(const key of ['light','heavy','draw','echo','myriad','ride'])run(key,'idle')
 for(const key of ['guard','catch','ward','light'])run('light',key);
 run('myriad','ward',3);run('walk','idle',4);
 
-const expected=[['命中','命中','命中','命中'],['命中'],['命中','命中','命中'],['接刃','命中'],['命中'],Array(4).fill('护体')];
+const expected=[['命中','命中','命中','命中'],['命中'],['命中','命中','命中'],['接刃','夺剑','右剑命中','左剑命中','右剑命中','左剑命中'],['命中'],Array(4).fill('护体')];
 for(const [i,[skill,gap,total]] of drills.entries()){
  const g=new Duel(),hits=[];
  g.p[0].x=-gap/2;g.p[1].x=gap/2;

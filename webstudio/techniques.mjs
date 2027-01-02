@@ -41,10 +41,10 @@ export function cinema(fighters,aspect,enabled=true){
  const [a,b]=fighters,gap=b.x-a.x,mid=(a.x+b.x)/2;
  const air=Math.max(altitude(a),altitude(b));
  const broad=Math.max(4.95+air*2.15,(gap+2.67)*2/aspect);
- const f=fighters.find(p=>p.state==='myriad')||fighters.find(p=>['draw','echo','ride','catch','ward','heavy','slash','back','thrust'].includes(p.state));
+ const f=fighters.find(p=>p.state==='myriad')||fighters.find(p=>['draw','echo','ride','catch','ward','bind','twin','twinHeavy','palm','palmHeavy','heavy','slash','back','thrust'].includes(p.state));
  let focusX=mid,focusY=1+air*.45,distance=broad,yaw=0,lift=.55,rate=1,fov=29;
  if(enabled&&f){
-  const t=f.t,s=f.state,total=arts[s]?.total||({slash:30,back:29,thrust:34}[s]||54);
+  const t=f.t,s=f.state,total=arts[s]?.total||({bind:34,twin:46,twinHeavy:58,palm:31,palmHeavy:44,slash:30,back:29,thrust:34}[s]||54);
   const envelope=ramp(t,0,13)*(1-ramp(t,total-14,total));
   if(s==='myriad'){
    const gather=1-ramp(t,18,38),release=ramp(t,18,38)*(1-ramp(t,65,83));
@@ -55,8 +55,23 @@ export function cinema(fighters,aspect,enabled=true){
    fov=29-5*envelope*gather+5*envelope*release;
    lift=.55+envelope*(-.37*gather+.42*release);
    rate=1-envelope*(.40*gather+.19*release);
+  }else if(s==='bind'){
+   const close=ramp(t,0,9)*(1-ramp(t,20,31)),release=ramp(t,18,27)*(1-ramp(t,28,34));
+   focusX+=((f.grapple?.axis?.[0]?.[0]??mid)-mid)*.65*close;
+   focusY+=.13*close;distance=broad*(1-.34*close+.13*release);
+   fov=29-6*close+5*release;yaw=-f.dir*.35*close;
+   lift=.55-.34*close;rate=1-.37*close;
+  }else if(s==='twin'||s==='twinHeavy'){
+   const beats=s==='twin'?[11,25]:[21,34];
+   let push=0,pull=0;
+   for(const beat of beats){
+    push=Math.max(push,ramp(t,beat-9,beat-1)*(1-ramp(t,beat,beat+4)));
+    pull=Math.max(pull,ramp(t,beat,beat+5)*(1-ramp(t,beat+5,beat+13)));
+   }
+   distance=broad*(1-.25*push+.10*pull);fov=29-4*push+3*pull;
+   yaw=f.dir*.24*Math.sin(t*.15)*envelope;lift=.55-.24*push;rate=1-.25*push;
   }else{
-   const start=arts[s]?.start||({slash:9,back:8,thrust:10}[s]||23);
+   const start=arts[s]?.start||({twin:9,twinHeavy:18,palm:10,palmHeavy:20,slash:9,back:8,thrust:10}[s]||23);
    const pull=ramp(t,start-2,start+8)*(1-ramp(t,total-15,total));
    const strike=ramp(t,0,start-3)*(1-ramp(t,start-2,start+6));
    yaw=f.dir*envelope*(s==='ride'?.42:-.3+strike*.55);
@@ -84,7 +99,7 @@ export function artPose(f,p){
  }else if(s==='ride'){
   Object.assign(p,{x:-.55,y:1.24,z:.11,twist:20*Math.sin(t*.14),lean:14,drop:.14});
  }else if(s==='catch'){
-  Object.assign(p,{x:-.045,y:1.18,z:.43,drop:.16,twist:0,lean:13});
+  Object.assign(p,{x:-.36,y:1.08,z:.23,az:-68,el:72,drop:.16,twist:0,lean:13});
  }else if(s==='myriad'){
   // Preparation, circular gathering, wrist-led cast, recoil and settle.
   const wind=ramp(t,0,9)*(1-ramp(t,13,23));

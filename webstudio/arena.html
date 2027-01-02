@@ -8,14 +8,14 @@
 #stage{height:clamp(320px,58vh,750px)}#skills{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}#skills button{padding:10px 3px;border-color:#59717a;background:linear-gradient(120deg,#20383e,#1d2d35)}#skills small{display:block;margin-top:5px;letter-spacing:1px}#skills .dim{color:#93a2a6;border-color:#273c45}#skills .casting{color:#ffe3af;border-color:#ffd589}#buttons{margin-bottom:0}#buttons button{padding:8px}#skills b{margin-right:6px}
 @media(max-width:740px){#skills{grid-template-columns:repeat(3,1fr)}#stage{height:43vh}}
 </style>
-<main><header><h1>听雪台 <small>映动 · 试剑</small></h1><div class="row"><select id="mode" aria-label="对手模式"><option value="duel">主动对练</option><option value="still">木桩练习</option><option value="guard">防守练习</option></select><label style="display:flex;align-items:center;gap:5px;font-size:13px"><input type="checkbox" id="cinema" checked>电影运镜</label><label style="font-size:13px"><input id="sound" type="checkbox" checked>打击音效</label><select id="libraryClip" aria-label="选择动作库演练" disabled><option>动作库选段</option></select><button id="libraryDemo" disabled>动作库演练</button><button id="swap">互换角色</button><button id="artsDemo">六招演示</button><button id="demo">招式演示</button><button id="restart">重新开局 R</button></div></header>
+<main><header><h1>听雪台 <small>映动 · 试剑</small></h1><div class="row"><select id="mode" aria-label="对手模式"><option value="duel">主动对练</option><option value="still">木桩练习</option><option value="guard">防守练习</option></select><label style="display:flex;align-items:center;gap:5px;font-size:13px"><input type="checkbox" id="cinema" checked>电影运镜</label><label style="font-size:13px"><input id="sound" type="checkbox" checked>打击音效</label><select id="libraryClip" aria-label="选择动作库演练" disabled><option>动作库选段</option></select><button id="libraryDemo" disabled>动作库演练</button><button id="swap">互换角色</button><button id="disarmDemo">夺剑反杀</button><button id="artsDemo">六招演示</button><button id="demo">招式演示</button><button id="restart">重新开局 R</button></div></header>
 <div id="stage"><div id="hitflash" aria-hidden="true" style="position:absolute;inset:0;background:radial-gradient(ellipse,transparent 30%,#ffcd88 100%);opacity:0;pointer-events:none;z-index:1"></div><div class="stats">
-<div class="fighter"><div class="name"><strong id="n0">云清霜</strong><span id="s0"></span></div><div class="bar"><i id="hp0"></i></div><div class="bar qi"><i id="qi0"></i></div></div>
+<div class="fighter"><div class="name"><strong id="n0">云清霜</strong><small id="w0">单剑</small><span id="s0"></span></div><div class="bar"><i id="hp0"></i></div><div class="bar qi"><i id="qi0"></i></div></div>
 <div id="status">加载中</div>
-<div class="fighter"><div class="name"><span id="s1"></span><strong id="n1">谢无尘</strong></div><div class="bar"><i id="hp1"></i></div><div class="bar qi"><i id="qi1"></i></div></div></div>
+<div class="fighter"><div class="name"><span id="s1"></span><small id="w1">单剑</small><strong id="n1">谢无尘</strong></div><div class="bar"><i id="hp1"></i></div><div class="bar qi"><i id="qi1"></i></div></div></div>
 <div id="message">正在载入角色</div><div id="hint">准备就绪后按任意招式开始</div></div>
 <nav id="buttons"></nav><nav id="skills" aria-label="六大绝艺"></nav>
-<p>数字键 1–6 施放绝艺。远距离按 1 齐射，2 御剑时可用 A / D 改向，3 连斩，4 迎击接刃，5 瞬斩，6 护体。可先选择木桩练习。</p>
-<p>试试 J → J → K。命中后可提前输入下一招，挥空需等收势。按住 I 格挡，迎击前约 0.1 秒按下可弹反。金线为体力，耗尽后防守会被打破。</p>
+<p>数字键 1–6 施放绝艺。远距离按 1 齐射，2 御剑时可用 A / D 改向，3 连斩，4 迎击接刃并夺走敌剑，5 瞬斩，6 护体。可先选择木桩练习。</p>
+<p>夺剑后按 J 双剑连斩，K 双剑破岳。兵器归属持续到重开；失剑角色可用冲掌、沉掌和闪避。试试 J → J → K。命中后可提前输入下一招，挥空需等收势。按住 I 格挡，迎击前约 0.1 秒按下可弹反。金线为体力，耗尽后防守会被打破。</p>
 <p>空格可在敌人出手时侧闪，也能取消自己的早期起手。Q 是突进技。按 P 暂停或继续，切到其他窗口会自动暂停。</p></main>
 <script type="module" src="./arena.js"></script></html>

@@ -7,7 +7,7 @@ import re
 root = Path(__file__).resolve().parent
 web = root / 'webstudio'
 three = web / 'assets/three'
-out = root / 'output/SwordDuelDirector.html'
+out = root / 'output/SwordDuelTwin.html'
 
 
 def encode(data):
