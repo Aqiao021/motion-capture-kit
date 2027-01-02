@@ -86,23 +86,54 @@ function draw(now){
    else t%=clip.frames;
  }
  previous=now;
- const f=Math.floor(t);$('bar').value=f;$('stamp').textContent=f+' / '+(clip.frames-1)+' 帧';
+ const f=Math.floor(t);
+ const active=clip.fx?.windows.find(v=>v.first<=f&&f<=v.last);
+ $('bar').value=f;$('stamp').textContent=f+' / '+(clip.frames-1)+' 帧'+(active?' · 技能生效':'');
  if(!movie.hidden){requestAnimationFrame(draw);return}
- const w=cv.clientWidth*2,h=cv.clientHeight*2,k=Math.min(w/(clip.actors.length===1?4.2:4.8),h/3.7);
+ const w=cv.clientWidth*2,h=cv.clientHeight*2,k=clip.fx?
+   Math.min(w/(clip.id==='ride'?7.8:6.5),h/(clip.id==='myriad'?5.5:4.35)):
+   Math.min(w/(clip.actors.length===1?4.2:4.8),h/3.7);
  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
  ctx.clearRect(0,0,w,h);
- const project=([x,y,z])=>[w/2+k*((clip.actors.length===1 ? .46 : 0)+x*Math.cos(yaw)+z*Math.sin(yaw)),h*.81-k*(y+.155*(x*Math.sin(yaw)-z*Math.cos(yaw)))];
+ const project=([x,y,z])=>[w/2+k*((!clip.fx&&clip.actors.length===1 ? .46 : 0)+x*Math.cos(yaw)+z*Math.sin(yaw)),h*.81-k*(y+.155*(x*Math.sin(yaw)-z*Math.cos(yaw)))];
  function line(a,b,color,width){
   ctx.beginPath();ctx.moveTo(...project(a));ctx.lineTo(...project(b));ctx.lineCap='round';ctx.lineWidth=k*width;ctx.strokeStyle=color;ctx.stroke()
  }
  for(let x=-6;x<=6;x+=.5){
   line([x,0,-6],[x,0,6],'#34454f',.004);line([-6,0,x],[6,0,x],'#34454f',.004)
  }
+ const fx=clip.fx;
+ if(fx){
+   for(const [i,b] of fx.blades.entries()){
+     if(f<b.first||f>b.last)continue;
+     const [a,z]=b.points[f];
+     line(a,z,i%2?'#92f4ff':'#ffd089',.032);
+     line(a,a,'#fef9ce',.066);
+   }
+   if(fx.sheath)line(...fx.sheath[f],'#7696b2',.075);
+   if(fx.mount)line(...clip.actors[0].weapon[f],'#04b1cc',.085);
+   for(const ghost of fx.echoes||[]){
+     if(f<ghost.frame+2||f>ghost.until)continue;
+     const p=clip.actors[0].joints[ghost.frame];
+     for(const [a,b] of edges)line(p[a],p[b],'#53cede66',.07);
+   }
+   if(fx.shield&&fx.shield.radius[f]>0){
+     const r=fx.shield.radius[f],center=fx.shield.center[f];
+     for(let j=0;j<5;j++){
+       const phi=j*Math.PI/5+f*.036;
+       const pt=a=>[center[0]+r*Math.cos(a)*Math.cos(phi),center[1]+r*Math.sin(a),center[2]+r*Math.cos(a)*Math.sin(phi)];
+       for(let i=0;i<48;i++)line(pt(i*Math.PI/24),pt((i+1)*Math.PI/24),j%2?'#91eeee':'#f6bc67',.012);
+     }
+   }
+ }
  clip.actors.forEach(({joints,weapon},i)=>{
   const p=joints[f],c=i?'#f5ae79':'#75daca';
   for(const [a,b] of edges)line(p[a],p[b],c,b<=3?.11:.053);
   for(const [j,v] of p.entries())line(v,v,j===4?c:'#e2f2f6',j===4?.21:.061);
   if(weapon){
+    if(fx?.windows.some(v=>v.kind==='cut'&&f>=v.first&&f<=v.last+2)){
+      for(let j=f;j>f-3;j--)line(weapon[j][1],weapon[j-1][1],'#88f5ff',.04);
+    }
     const base=weapon[f][0];
     const dist=v=>Math.hypot(...v.map((x,j)=>x-base[j]));
     const hands=/*HANDS*/.map(j=>p[j]);

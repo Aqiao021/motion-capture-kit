@@ -18,6 +18,8 @@ NAMES = list(EXTENDED)
 
 def sequences():
     from checks.arts import repertoire
+    from checks.legends import skills
+    yield from skills()
     yield from repertoire()
     root, angles, _ = combo.combination()
     q = {k: Rotation.from_euler('ZXY', angles[:, i], degrees=True) for i, k in enumerate(NAMES)}
@@ -63,6 +65,12 @@ def build(dest):
             count=len(actors[0][0])
             clip=dict(id=key,title=title,frames=count,events=events,actors=[])
             preview=dict(id=key,title=title,frames=count,events=events,actors=[])
+            from checks.legends import effects
+            fx=effects(key,count,actors)
+            if fx:
+                clip['skill']=key+'_skill.json'
+                z.writestr(clip['skill'],dump(fx))
+                preview['fx']=fx
             for role,(root,q,weapon) in zip('AB',actors):
                 if len(root)!=count:
                     raise ValueError('Unsynchronized actors')
@@ -89,9 +97,11 @@ def build(dest):
             previews.append(preview)
             layout['clips'].append(clip)
         z.writestr('manifest.json',dump(layout))
+        z.write(Path(__file__).with_name('webstudio')/'skill-player.mjs','skill-player.mjs')
+        z.write(Path(__file__).with_name('checks')/'verify-skills.mjs','verify-skills.mjs')
         z.writestr('README.txt','30 fps，米，Y 向上，帧号从 0 开始。双人共用原点，两条轨道同时播放，不要分别归零。\n'
                    'BVH 为 51 骨骼动作，需重定向。JSON 按 manifest 骨序使用局部四元数 xyzw，root 为世界髋位。\n'
-                   'weapon 为每帧武器轴的两个世界坐标端点，空值表示无武器。events 是节奏提示，非游戏伤害判定。')
+                   'weapon 为每帧武器轴的两个世界坐标端点，空值表示无武器。events 是节奏提示，非游戏伤害判定。\n新增六招的 skill 文件含生效窗口、可取消帧及效果轨道。使用 skill-player.mjs 的 skillPlayer(manifest,id,skill,tracks)，tracks 按 A、B 分配角色 JSON。调用 sample(秒) 采样，跳转用 sample(秒,true)，每次循环前调用 reset()。解压后运行 node verify-skills.mjs 检查。')
         template=Path(__file__).with_name('webstudio').joinpath('wuxia.template.html').read_text(encoding='utf8')
         edges=[[list(RIG).index(v[0]),i] for i,v in enumerate(RIG.values()) if v[0]]
         html=template.replace('/*CLIPS*/',dump(previews)).replace('/*EDGES*/',dump(edges))

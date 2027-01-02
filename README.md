@@ -44,7 +44,7 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python ch
 
 ### 武侠动作库
 
-完整工作台启动时生成动作库。也可运行 python wuxia.py 后打开 webstudio/assets/Wuxia.html。十二组素材包括双人舞剑、弹反、隔空掌、闪避、御剑、空中双旋、剑腿连式与原来的五组动作，独立于视频提取。Wuxia.zip 包含预览、21 条 BVH、21 条 JSON 轨道及 manifest.json。按清单的父子关系、局部四元数和髋部位移重放。双人共用原点与时间轴，武器轴使用世界坐标。换体型后需重定向并复查接触，事件只作节奏参考。
+完整工作台启动时生成动作库。也可运行 python wuxia.py 后打开 webstudio/assets/Wuxia.html。十八组素材包括下列六招、双人舞剑、弹反、隔空掌、闪避、御剑、空中双旋、剑腿连式与原来的五组动作，独立于视频提取。Wuxia.zip 包含预览、28 条 BVH、28 条角色 JSON 轨道及 manifest.json。按清单的父子关系、局部四元数和髋部位移重放。双人共用原点与时间轴，武器轴使用世界坐标。换体型后需重定向并复查接触，事件只作节奏参考。
 
 切换招式会自动从头播放。点击动作节点或拖动进度条会暂停，点「继续播放」即可恢复。默认提供可旋转的骨骼视图。如需集成预渲染的人偶，在 webstudio/assets/previews 放入与动作编号对应、同帧数的 30 fps 静音 MP4（rush、press、slip、clash、sweep），再运行 python wuxia.py。视频会嵌入 HTML 和 ZIP，有视频的招式默认显示人偶，可切换骨骼视图。
 
@@ -57,6 +57,30 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python ch
 ffmpeg -framerate 30 -start_number 1 -i output/arts/rebound/%04d.jpg -an -c:v libx264 -pix_fmt yuv420p webstudio/assets/previews/rebound.mp4
 python wuxia.py
 ```
+
+### 游戏技能轨道
+
+以下六招使用手工编排、逆运动学和特效轨道。打开动作库后可在地址末尾追加 # 和编号直达。每招的 manifest 条目指向独立的技能 JSON，单位为米，Y 向上，30 fps，零基帧号。窗口两端均包含。默认值用于演示，实际伤害和无敌判定由游戏决定。
+
+| 编号 | 招式 | 生效帧 | 可复用数据 |
+|---|---|---|---|
+| myriad | 万剑归宗 | 60–89 | 24 条飞剑轴线及各自的可见区间 |
+| ride | 踏剑飞行 | 17–96 | 根位移、飞剑轴、承托面宽度与厚度 |
+| echo | 残影连斩 | 25–30、47–52、71–76 | 三段挥剑窗口、六个残影取样帧 |
+| catch | 空手接白刃 | 26–50 | A 持剑、B 双手接刃，共用空间和时钟 |
+| draw | 拔刀瞬斩 | 24–29 | 剑鞘、刀身与根位移 |
+| ward | 剑气护体 | 31–88 | 护盾中心和半径、三次飞剑偏转 |
+
+解压后运行 `node verify-skills.mjs` 做播放和跨帧事件检查。引擎端把 manifest.json、选中条目的 skill 文件和每个角色的 track 文件读成对象，再按下面的方式采样。
+
+```js
+import {skillPlayer} from './skill-player.mjs';
+const player = skillPlayer(manifest, 'catch', skill, {A: attackTrack, B: defendTrack});
+const pose = player.sample(1.0);
+console.log(pose.actors.B.rotation, pose.contact, pose.events);
+```
+
+每次播放单独创建实例。sample 使用秒，返回插值后的局部四元数和世界髋位，以及本次跨过的 cue、begin、end、cancelable 事件。拖动时间轴使用 sample(seconds,true) 跳过事件，循环前调用 reset()。按事件处理短窗口，避免低帧率时漏掉整段。角色重定向后还需针对手臂长度、握点和脚底偏移调节约束。这里未包含游戏引擎的伤害逻辑、角色控制器或联网同步。
 
 ## 三人剑阵
 

@@ -15,7 +15,7 @@ class Wuxia(unittest.TestCase):
             with ZipFile(Path(tmp)/'Wuxia.zip') as z:
                 self.assertIsNone(z.testzip())
                 manifest=json.loads(z.read('manifest.json'))
-                self.assertEqual(len(manifest['clips']),12)
+                self.assertEqual(len(manifest['clips']),18)
                 self.assertEqual(len(manifest['bones']),51)
                 self.assertNotIn(b'/*HANDS*/',z.read('Wuxia.html'))
                 for clip in manifest['clips']:
@@ -51,3 +51,31 @@ class Wuxia(unittest.TestCase):
         self.assertGreater(distance.max(),1.5)
         self.assertLess(distance[84],.18)
         np.testing.assert_allclose(np.linalg.norm(blade[:,1]-blade[:,0],axis=1),.68,atol=1e-6)
+
+    def test_legend_contacts(self):
+        from checks.legends import skills,effects
+        from skeleton import forward
+        for key,_,actors,_ in skills():
+            root,q,rod=actors[0]
+            fx=effects(key,len(root),actors)
+            for b in fx['blades']:
+                v=np.diff(b['points'],axis=1)
+                self.assertLess(np.ptp(np.linalg.norm(v,axis=2)),.00005)
+            if key=='catch':
+                points=forward(*actors[1][:2])
+                mid=(points['LeftHand']+points['RightHand'])/2
+                for f in range(26,51):
+                    base,tip=rod[f]
+                    u=(mid[f]-base)@(tip-base)/np.linalg.norm(tip-base)**2
+                    self.assertTrue(0<u<1)
+                    self.assertLess(np.linalg.norm(mid[f]+[0,.05,0]-base-u*(tip-base)),.001)
+            if key=='ride':
+                points=forward(root,q)
+                for side in ['Left','Right']:
+                    toe=points[side+'ToeBase']
+                    np.testing.assert_allclose(toe[:,1],rod[:,0,1]+.018,atol=1e-5)
+                    self.assertTrue((abs(toe[:,0]-rod[:,0,0])<.12).all())
+            if key=='ward':
+                for b,i in zip(fx['blades'],[42,57,72]):
+                    d=np.linalg.norm(np.array(b['points'][i][1])-fx['shield']['center'][i])
+                    self.assertAlmostEqual(d,fx['shield']['radius'][i],places=4)

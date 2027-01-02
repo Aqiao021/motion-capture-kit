@@ -53,5 +53,11 @@ def render(scene,cam,folder,clip,mat):
                 ring.scale=(scale,)*3
                 for prop in ('location','scale'):
                     ring.keyframe_insert(data_path=prop,frame=frame+delay+1)
+    if 'skill' in clip:
+        from pathlib import Path
+        import runpy
+        legend=runpy.run_path(str(Path(__file__).with_name('legend_render.py')))['legend']
+        legend(scene,cam,clip,json.loads((folder/clip['skill']).read_text()),
+               json.loads((folder/clip['actors'][0]['track']).read_text()),mat)
     scene.render.filepath=str(folder/key)+'/'
     bpy.ops.render.render(animation=True)

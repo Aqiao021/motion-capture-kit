@@ -176,7 +176,7 @@ for i,name in enumerate(actors):
         shell(lower,(0,0,0),(.063,.061,.061),black)
         shell(lower,(.127*sign,0,0),((.092,.058,.058) if relay else (.106,.066,.066)),color,.62,0,-sign*.15)
         shell(lower,(.194*sign,0,0),((.016,.049,.049) if relay else (.019,.067,.067)),light,.45,0)
-        if relay:
+        if relay or (catalog and 'skill' in clip):
             shell(lower,(.228*sign,0,0),(.033,.032,.032),black,.76,0)
             shell(hand,(0,0,0),(.023,.018,.022),dark,.78)
             if strike and not (folder/'clinch.flag').exists() and ((i==0 and sign<0) or (i==1 and sign>0 and not (folder/'disarm.json').exists())):
