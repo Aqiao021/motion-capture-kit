@@ -16,6 +16,7 @@ class Wuxia(unittest.TestCase):
                 self.assertIsNone(z.testzip())
                 manifest=json.loads(z.read('manifest.json'))
                 self.assertEqual(len(manifest['clips']),18)
+                self.assertEqual([c['id'] for c in manifest['clips'] if c['category']=='transport'],['ride'])
                 self.assertEqual(len(manifest['bones']),51)
                 self.assertNotIn(b'/*HANDS*/',z.read('Wuxia.html'))
                 for clip in manifest['clips']:

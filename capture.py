@@ -205,6 +205,9 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
     tracks,size,marks,uncertain = estimate(video,model,progress,fingers,combat,duo,prop,blade,weapon)
     prepared = []
     for i,raw in enumerate(tracks):
+        observed = int(np.isfinite(raw[1][:,CORE]).all(axis=(1,2)).sum())
+        count = len(raw[0])
+        progress(f"人物 {i+1} 原始有效躯干帧 {observed}/{count} ({100*observed/count:.1f}%)，未计入插值和遮挡恢复")
         world,pixels,restored = recover(raw,uncertain) if duo else (raw[1],raw[2],[])
         try:
             if hfov is not None:
@@ -217,6 +220,7 @@ def extract(video, output, fps=30, smooth=1, travel=False, blender=None,
                 pos,angles,report = convert(raw[0],world,pixels,fps,smooth,not travel,combat=combat,foot_lock=foot_lock)
         except ValueError as error:
             raise ValueError(f"人物 {i+1} 跟踪失败，请裁剪到全员在场的片段。{error}") from error
+        report["observed_torso"] = {"frames": observed, "total": count}
         report["recovered_frames"] = restored
         report["lost_frames"] = sorted(set(report["lost_frames"]).union(restored))
         report["identity_uncertain"] = uncertain

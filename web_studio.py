@@ -106,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
         if url=='/config':
             return self.send(encode(dict(preview=self.server.preview,hero=(CACHE/'hero.glb').exists(),demo=(CACHE/'sample.json').exists())))
         name = 'index.html' if url=='/' else url[1:]
-        if name not in ('arena.html','arena.js','combat.mjs','techniques.mjs','replay.mjs','assets/replay.json','fighter.js','assets/rival.glb','index.html','app.js','projection.js','fit.js','drape.js','style.css','assets/Wuxia.html','assets/Wuxia.zip','assets/sample.json','assets/sample.mp4','assets/hero.glb') and not (
+        if name not in ('arena.html','arena.js','combat.mjs','techniques.mjs','replay.mjs','view-camera.mjs','assets/replay.json','fighter.js','assets/rival.glb','index.html','app.js','projection.js','fit.js','drape.js','style.css','assets/Wuxia.html','assets/Wuxia.zip','assets/sample.json','assets/sample.mp4','assets/hero.glb') and not (
                 name.startswith('assets/three/') and name.endswith('.js') and all(
                     part.isidentifier() for part in name[:-3].replace('.','/').split('/'))):
             return self.send_error(404)

@@ -42,7 +42,7 @@ export function cinema(fighters,aspect,enabled=true){
  const air=Math.max(altitude(a),altitude(b));
  const broad=Math.max(4.95+air*2.15,(gap+2.67)*2/aspect);
  const f=fighters.find(p=>p.state==='myriad')||fighters.find(p=>['draw','echo','ride','catch','ward','bind','twin','twinHeavy','palm','palmHeavy','heavy','slash','back','thrust'].includes(p.state));
- let focusX=mid,focusY=1+air*.45,distance=broad,yaw=0,lift=.55,rate=1,fov=29;
+ let focusX=mid,focusY=1+air*.45,focusZ=0,distance=broad,yaw=0,lift=.55,rate=1,fov=29;
  if(enabled&&f){
   const t=f.t,s=f.state,total=arts[s]?.total||({bind:34,twin:46,twinHeavy:58,palm:31,palmHeavy:44,slash:30,back:29,thrust:34}[s]||54);
   const envelope=ramp(t,0,13)*(1-ramp(t,total-14,total));
@@ -58,6 +58,7 @@ export function cinema(fighters,aspect,enabled=true){
   }else if(s==='bind'){
    const close=ramp(t,0,9)*(1-ramp(t,20,31)),release=ramp(t,18,27)*(1-ramp(t,28,34));
    focusX+=((f.grapple?.axis?.[0]?.[0]??mid)-mid)*.65*close;
+   focusZ=(f.grapple?.axis?.[0]?.[2]||0)*.72*close;
    focusY+=.13*close;distance=broad*(1-.34*close+.13*release);
    fov=29-6*close+5*release;yaw=-f.dir*.35*close;
    lift=.55-.34*close;rate=1-.37*close;
@@ -83,7 +84,7 @@ export function cinema(fighters,aspect,enabled=true){
   }
  }
  // Offset on the near side of the fight, preserving left/right orientation.
- return {target:[focusX,focusY,0],position:[focusX+Math.sin(yaw)*distance,focusY+lift,Math.cos(yaw)*distance],rate,fov};
+ return {target:[focusX,focusY,focusZ],position:[focusX+Math.sin(yaw)*distance,focusY+lift,focusZ+Math.cos(yaw)*distance],rate,fov};
 }
 export const cutIndex=t=>Math.floor((t-9)/15);
 export const cutting=f=>f.state==='echo'&&active(f)&&(f.t-9)%15<=8;

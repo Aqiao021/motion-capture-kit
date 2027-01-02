@@ -3,6 +3,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {Duel,opponent,phase,drills,drillInput,weaponCount,canUse} from './combat.mjs';
 import {arts,volley,shield,altitude,cutting,cinema,ramp,closest} from './techniques.mjs';
 import {sampleReplay,replayShot,contactCue,impactKick} from './replay.mjs';
+import {makeView,viewPosition,rotateView,panView,zoomView,walkView,viewKeys} from './view-camera.mjs';
 import {fighter,syncWeapons} from './fighter.js';
 const $=id=>document.getElementById(id),container=$('stage'),V=T.Vector3;
 const world=new T.Scene(),camera=new T.PerspectiveCamera(29,1,.1,85);
@@ -49,11 +50,12 @@ const rigs=[],trails=[],sparks=[];
 let singleExercise=false,exercise=-1,game,running=false,demo=false,timer=0,shake=0,msg=0,step=0,ready=false;
 let library=null,reel=null,reelFrame=0,reelPoses=[],reelIndex=-1,reelHold=0;
 let lastImpact=-100,impactStrength=0,audioContext=null;
-const held=new Set(),buttons=new Map();
+const held=new Set(),buttons=new Map(),freeKeys=new Set();
+let free=null,pointer=null;
 const pad=[['a','A','后退'],['d','D','前进'],['j','J','轻击','light'],['k','K','重击','heavy'],
  ['q','Q','瞬斩','draw'],['i','I','格挡'],[' ','空格','侧闪','evade'],['p','P','暂停']];
-const skillKeys=['myriad','ride','echo','catch','draw','ward'];
-skillKeys.forEach((id,i)=>pad.push([String(i+1),String(i+1),arts[id].name,id]));
+const skillKeys=['myriad','echo','catch','draw','ward'],skillButtons=['1','3','4','5','6'];
+skillKeys.forEach((id,i)=>pad.push([skillButtons[i],skillButtons[i],arts[id].name,id]));
 const echoes=[];
 // A forged sword silhouette, with a diamond ridge, sharpened point and hilt.
 function flyingSword(color){
@@ -163,7 +165,7 @@ function reset(show=false,index=-1,only=false){
  syncWeapons(rigs,game.p);
  $('libraryDemo').textContent='动作库演练';
  $('demo').textContent=demo?'退出演示':'招式演示';
- $('artsDemo').textContent=index>=0&&!only?'下一招':'六招演示';
+ $('artsDemo').textContent=index>=0&&!only?'下一招':'五招演示';
  $('disarmDemo').textContent=only?'重演夺剑':'夺剑反杀';
  if(index>=0)notify(only?'接刃 · 夺剑 · 双剑反击':arts[drills[index][0]].name,25);else notify(show?'横斩 · 回锋 · 破势':'按 J 起手',show?14:0);hud();
 }
@@ -178,7 +180,7 @@ function down(k){
   else{
    demo=false;exercise=-1;singleExercise=false;clearKeys();
    for(const f of game.p){f.move=0;f.guard=false}
-   $('artsDemo').textContent='六招演示';$('disarmDemo').textContent='夺剑反杀';$('demo').textContent='招式演示';
+   $('artsDemo').textContent='五招演示';$('disarmDemo').textContent='夺剑反杀';$('demo').textContent='招式演示';
    notify('已接管当前战斗',24);
   }
  }
@@ -199,13 +201,47 @@ for(const [k,key,label] of pad){
  }else $('buttons').append(b);
  buttons.set(k,b);
 }
+function focusView(){
+ if(!ready||!free)return;
+ const centers=reel?reelPoses.map(p=>p.p.Hips):game.p.map(f=>[f.x,1,f.depth||0]);
+ if(!centers.length)return;
+ free.target=[centers.reduce((x,p)=>x+p[0],0)/centers.length,1.05,centers.reduce((x,p)=>x+p[2],0)/centers.length];
+}
+function toggleView(){
+ if(!ready)return;
+ clearKeys();freeKeys.clear();pointer=null;
+ if(free){free=null;baseCam.copy(camera.position);baseFov=camera.fov}
+ else{free=makeView(camera.position.toArray(),look.toArray());free.dist=Math.max(.8,free.dist)}
+ $('freeView').setAttribute('aria-pressed',String(!!free));$('freeView').textContent=free?'返回电影镜头':'自由观察';
+ $('focusView').disabled=!free;container.classList.toggle('free',!!free);
+ $('viewHelp').hidden=!free;
+}
+$('freeView').onclick=toggleView;$('focusView').onclick=focusView;
+renderer.domElement.onpointerdown=e=>{
+ if(!free)return;
+ e.preventDefault();pointer={id:e.pointerId,x:e.clientX,y:e.clientY,pan:e.button===2||e.shiftKey};
+ renderer.domElement.setPointerCapture(e.pointerId);
+};
+renderer.domElement.onpointermove=e=>{
+ if(!free||!pointer||pointer.id!==e.pointerId)return;
+ const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;
+ (pointer.pan?panView:rotateView)(free,dx,dy);pointer.x=e.clientX;pointer.y=e.clientY;
+};
+renderer.domElement.onpointerup=renderer.domElement.onpointercancel=renderer.domElement.onlostpointercapture=()=>{pointer=null};
+renderer.domElement.oncontextmenu=e=>{if(free)e.preventDefault()};
+renderer.domElement.addEventListener('wheel',e=>{if(free){e.preventDefault();zoomView(free,e.deltaY)}},{passive:false});
 window.onkeydown=e=>{
  if(e.target.tagName==='SELECT'||e.altKey||e.ctrlKey||e.metaKey)return;
  const k=e.key.toLowerCase();
+ if(k==='v'){e.preventDefault();if(!e.repeat)toggleView();return}
+ if(free&&k==='n'){e.preventDefault();if(ready&&!e.repeat){if(running)pause();update()}return}
+ if(free&&(viewKeys.has(k)||k==='home'||k==='escape')){
+  e.preventDefault();if(k==='home')focusView();else if(k==='escape')toggleView();else freeKeys.add(k);return;
+ }
  if(buttons.has(k)||k==='r'){e.preventDefault();if(!e.repeat)down(k)}
 };
-window.onkeyup=e=>up(e.key.toLowerCase());
-window.onblur=()=>{if(running&&!game.over)pause();else clearKeys()};
+window.onkeyup=e=>{freeKeys.delete(e.key.toLowerCase());up(e.key.toLowerCase())};
+window.onblur=()=>{freeKeys.clear();pointer=null;if(running&&!game.over)pause();else clearKeys()};
 $('mode').onchange=()=>{$('mode').blur();reset()};
 $('swap').onclick=()=>{if(ready){rigs.reverse();reset()}};
 $('restart').onclick=()=>reset();
@@ -223,7 +259,7 @@ function hud(){
  }
  const a=game.p[0];
  skillKeys.forEach((id,j)=>{
-  const b=buttons.get(String(j+1)),cd=a.cool[id]||0;
+  const b=buttons.get(skillButtons[j]),cd=a.cool[id]||0;
   b.lastElementChild.textContent=!canUse(a,id)?(id==='catch'&&weaponCount(a)?'需空闲左手':'缺剑'):cd?(cd/60).toFixed(1)+' s':arts[id].cost+' 气';
   b.classList.toggle('dim',!!cd||a.qi<arts[id].cost||!canUse(a,id));
   b.classList.toggle('casting',a.state===id);
@@ -380,20 +416,25 @@ function render(now){
  const dt=Math.min(.12,Math.max(0,(now-last)/1000));last=now;
  const cine=$('cinema').checked;
  const getShot=()=>reel?replayShot(reelPoses,reel,reelFrame,camera.aspect,cine):cinema(game.p,camera.aspect,cine);
- const pace=ready&&demo&&cine?getShot().rate:1;
+ const pace=ready&&demo&&cine&&!free?getShot().rate:1;
  timer+=dt*pace;
  while(timer>=1/60){if(running)update();timer-=1/60}
  if(ready){
-  const shot=getShot(),smooth=1-Math.exp(-dt*13);
-  baseCam.lerp(new V(...shot.position),smooth);look.lerp(new V(...shot.target),smooth);
-  baseFov=T.MathUtils.lerp(baseFov,shot.fov||29,smooth);
-  const kick=impactKick(performance.now()/1000-lastImpact,impactStrength);
-  const offset=baseCam.clone().sub(look).normalize();
-  camera.position.copy(baseCam).addScaledVector(offset,cine?-kick.push:0);
-  camera.position.y+=kick.shake;camera.position.x+=kick.shake*.65;
-  camera.fov=baseFov;camera.updateProjectionMatrix();camera.lookAt(look);
-  if(cine)camera.rotateZ(kick.roll);
-  $('hitflash').style.opacity=String(kick.flash);
+  if(free){
+   walkView(free,freeKeys,dt);camera.position.fromArray(viewPosition(free));look.fromArray(free.target);
+   camera.fov=38;camera.updateProjectionMatrix();camera.lookAt(look);$('hitflash').style.opacity='0';
+  }else{
+   const shot=getShot(),smooth=1-Math.exp(-dt*13);
+   baseCam.lerp(new V(...shot.position),smooth);look.lerp(new V(...shot.target),smooth);
+   baseFov=T.MathUtils.lerp(baseFov,shot.fov||29,smooth);
+   const kick=impactKick(performance.now()/1000-lastImpact,impactStrength);
+   const offset=baseCam.clone().sub(look).normalize();
+   camera.position.copy(baseCam).addScaledVector(offset,cine?-kick.push:0);
+   camera.position.y+=kick.shake;camera.position.x+=kick.shake*.65;
+   camera.fov=baseFov;camera.updateProjectionMatrix();camera.lookAt(look);
+   if(cine)camera.rotateZ(kick.roll);
+   $('hitflash').style.opacity=String(kick.flash);
+  }
  }
  renderer.render(world,camera);
 }

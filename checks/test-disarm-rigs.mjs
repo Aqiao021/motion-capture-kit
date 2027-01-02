@@ -31,6 +31,7 @@ function setup(gap=1.56){
 for(const captor of [0,1]){
  const g=setup(),a=g.p[captor],b=g.p[1-captor];
  const victimWeapon=b.weapons[0],mesh=rigs[victimWeapon].sword;
+ let startX,depth=0,advance=0,swing=0;
  let prevPos,prevCount=1,ownershipChanged=0,grip=0,wrist=0,transferDelta=0,distances=[],events=[],priorFeet=new Map(),drift=0,releaseStep=0,lastWrist;
  for(let t=0;t<200;t++){
   if(t===0){g.input(captor,'catch');g.input(1-captor,'light')}
@@ -46,6 +47,9 @@ for(const captor of [0,1]){
   assert.equal(new Set(g.p.flatMap(f=>f.weapons).filter(x=>x!==null)).size,2);
   assert(rigs.every(r=>r.sword.visible),'no disappearing sword');
   if(a.grapple&&a.grapple.t>=1&&a.state==='bind'){
+   startX??=a.x;
+   depth=Math.max(depth,Math.abs(a.depth));advance=Math.max(advance,Math.abs(a.x-startX));
+   swing+=a.feet.filter(f=>!f.planted).length;
    const h=rigs[captor].bones.LeftHand;h.updateWorldMatrix(true,false);
    grip=Math.max(grip,d(h.matrixWorld.elements.slice(12,15),a.grapple.grip));
   }
@@ -62,6 +66,8 @@ for(const captor of [0,1]){
  console.log('captor',captor,'events',events.map(e=>e.type),'hp',b.hp,'grip max',grip,'victim wrist max',wrist,'transfer step',transferDelta,'release wrist step',releaseStep,'blade clearance min',Math.min(...distances),'planted drift',drift);
  assert.equal(ownershipChanged,1);assert.equal(weaponCount(b),0);assert.equal(a.weapons[1],victimWeapon);
  assert(events.some(e=>e.type==='右剑命中'));assert(events.some(e=>e.type==='左剑命中'));
+ console.log('capture step: lateral',depth,'advance',advance,'swing frames',swing);
+ assert(depth>.14&&advance>.09&&swing>4,'disarm must move the body and take a step');
  assert(grip<.025);assert(wrist<.025);assert(transferDelta<.09);assert(releaseStep<.06);assert(drift<.001);
  // Disarmed enemy may still use palms, but cannot issue sword attacks or spawn a sword.
  assert(!canUse(b,'draw'));assert(!canUse(b,'catch'));

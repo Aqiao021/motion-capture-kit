@@ -7,7 +7,7 @@ import re
 root = Path(__file__).resolve().parent
 web = root / 'webstudio'
 three = web / 'assets/three'
-out = root / 'output/SwordDuelTwin.html'
+out = root / 'output/SwordDuelObserve.html'
 
 
 def encode(data):
@@ -27,7 +27,7 @@ def build():
         'three/addons/loaders/GLTFLoader.js': three / 'examples/jsm/loaders/GLTFLoader.js',
         'geometry-utils': three / 'examples/jsm/utils/BufferGeometryUtils.js',
     }
-    local = ['combat.mjs', 'techniques.mjs', 'fighter.js', 'drape.js', 'replay.mjs', 'arena.js']
+    local = ['combat.mjs', 'techniques.mjs', 'fighter.js', 'drape.js', 'replay.mjs', 'view-camera.mjs', 'arena.js']
     modules.update({name: web / name for name in local})
     imports = {}
     for name, path in modules.items():

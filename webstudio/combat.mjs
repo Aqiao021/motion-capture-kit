@@ -18,11 +18,15 @@ const fighter=d=>({dir:d,x:-d*1.02,hp:100,qi:100,state:'idle',t:0,limit:0,push:0
  queue:[],cool:{},landed:new Set(),guard:false,move:0,combo:0,chain:0,confirm:false,spent:false,cd:0,gait:0,flash:0,weapons:[d===1?0:1,null],grapple:null});
 export const weaponCount=f=>f.weapons.filter(id=>id!==null).length;
 export const dual=f=>f.weapons[0]!==null&&f.weapons[1]!==null;
-export const canUse=(f,key)=>key==='ward'||(f.weapons[0]!==null&&(key!=='catch'||f.weapons[1]===null));
+export const canUse=(f,key)=>key!=='ride'&&(key==='ward'||(f.weapons[0]!==null&&(key!=='catch'||f.weapons[1]===null)));
 const neutral=f=>['walk','idle'].includes(f.state);
 const invincible=f=>f.state==='evade'&&f.t>=2&&f.t<=15;
 export function phase(f){
  const m=moves[f.state];
+ if(f.state==='bind'||f.state==='pinned'){
+  const t=f.grapple?.t||0;
+  return t<8?'错身引剑':t<16?'贴近制剑':t<22?'夺剑蓄力':'双剑回势';
+ }
  if(!m)return labels[f.state];
  return m.name+' · '+(f.t<m.start?'起手':f.t<=m.end?'出招':'收势');
 }
@@ -42,9 +46,14 @@ export function bladePose(f){
   return {x:-.25+.18*u,y:1.15+.07*u,z:.22-.12*w+.49*u,az:8,el:4,lean:6+23*u,twist:-15+44*u,drop:.055+.13*w,side:0};
  }
  if(s==='bind'||s==='pinned'){
-  const u=ease(f.grapple?.t||t,1,10),v=ease(f.grapple?.t||t,10,22);
-  return {x:-.28,y:1.04+.09*u,z:.20-.1*v,az:-55-12*u,el:63,lean:6+13*u-8*v,
-   twist:(s==='bind'?-28:23)*u+(s==='bind'?18:-22)*v,drop:.055+.095*u,side:0};
+  const tick=f.grapple?.t||t,c=s==='bind';
+  const step=ease(tick,0,9),load=ease(tick,4,13),turn=ease(tick,10,22);
+  const settle=ease(tick,c?22:17,c?34:22),arc=step*(1-settle);
+  // Root shift precedes the shoulder turn; the pelvis drops into the supporting step.
+  return {x:-.28-.04*arc,y:1.06+.07*load-.06*turn,z:.23-.09*turn,
+   az:-37-23*arc+22*settle,el:59+8*arc,lean:6+16*load-11*turn-5*settle,
+   twist:(c?-37:26)*load*(1-settle)+(c?18:-20)*turn*(1-settle),
+   drop:.055+.12*load*(1-settle),side:(c?.19:.065)*arc};
  }
  if(arts[s]&&s!=='draw')return artPose(f,{x,y,z,az,el,lean,twist,drop,side});
  if(m){
@@ -199,7 +208,7 @@ export class Duel{
    const next=moves[key];
    f.queue.shift();
    if(Object.hasOwn(arts,key)&&!canUse(f,key)){
-    this.event(key==='catch'&&weaponCount(f)>0?'无空闲手夺剑':'需要手持剑',f,f,null);
+    this.event(key==='ride'?'御剑飞行已移至交通动作库':key==='catch'&&weaponCount(f)>0?'无空闲手夺剑':'需要手持剑',f,f,null);
    }else if(f.qi>=next.cost&&!f.cool[key]){
     f.qi-=next.cost;if(next.cool)f.cool[key]=next.cool;f.cd=f.cool.draw||0;
     enter(f,key,next.total);
@@ -233,7 +242,7 @@ export class Duel{
   const slot=h.slot,weapon=victim.weapons[slot],axis=(slot===0?victim.blade:victim.leftBlade).map(p=>p.slice());
   const capture=closest(axis,[h.point,h.point]);
   this.interrupt(victim,'pinned',46,0);enter(captor,'bind',34);
-  const g={victim,captor,slot,weapon,t:0,initial:axis,axis,contact:capture.s,grip:capture.point,transferred:false};
+  const g={victim,captor,slot,weapon,t:0,initial:axis,axis,contact:capture.s,grip:capture.point,transferred:false,advance:0};
   this.grapple=g;victim.grapple=captor.grapple=g;
   this.freeze=5;this.event('接刃',captor,victim,h.point);
  }
@@ -243,18 +252,27 @@ export class Duel{
   if(c.state!=='bind'||(!g.transferred&&v.state!=='pinned')){
    c.grapple=v.grapple=null;this.grapple=null;return;
   }
-  const t=++g.t,turn=ease(t,4,22),recover=ease(t,22,34);
+  const t=++g.t,turn=ease(t,5,22),recover=ease(t,22,34);
+  // Move the capture side into range before the exchange. The support-foot IK
+  // takes actual steps instead of translating both planted feet.
+  const advance=.125*ease(t,0,11)*(1-.24*ease(t,22,34));
+  const shift=Math.max(0,Math.min(advance-g.advance,Math.abs(c.x-v.x)-.86));
+  const delta=advance<g.advance?advance-g.advance:shift;
+  c.x+=c.dir*delta;g.advance+=delta;
   const lerp=(a,b,u)=>a.map((x,i)=>x+(b[i]-x)*u);
-  const final=[(c.x+v.x)/2-c.dir*.075,1.16,-c.dir*.12],stance=[c.x+c.dir*.30,1.10,-c.dir*.34];
+  const final=[(c.x+v.x)/2-c.dir*.075,1.16,-c.dir*.14],stance=[c.x+c.dir*.30,1.10,-c.dir*.34];
   if(t===22)g.releaseHilt=final.slice();
+  // A continuous loaded arc, followed by the inward exchange and recovery.
   const h=lerp(lerp(g.initial[0],g.releaseHilt||final,turn),stance,recover);
+  const arc=ease(t,0,8)*(1-ease(t,8,22));
+  h[1]+=.065*arc;h[2]-=c.dir*.055*arc;
   const vec=g.initial[1].map((x,i)=>x-g.initial[0][i]);
   const finishDir=[c.dir*.48,.82,-c.dir*.30],idle=axisFromPose(c,dualPose(c,1),1.03);
   const rest=idle[1].map((x,i)=>x-idle[0][i]);
   const d=lerp(lerp(vec,finishDir,turn),rest,recover);
   const n=Math.hypot(...d)||1;
   g.axis=[h,h.map((x,i)=>x+d[i]*1.03/n)];
-  const slide=g.contact*(1-ease(t,1,10));
+  const slide=g.contact*(1-ease(t,2,15));
   g.grip=lerp(g.axis[0],g.axis[1],slide);
   if(t===22&&!g.transferred){
    if(v.weapons[g.slot]!==g.weapon||c.weapons[1]!==null){c.grapple=v.grapple=null;this.grapple=null;return}
@@ -282,7 +300,7 @@ export class Duel{
   l.x=clamp(l.x,-3.6,2.75);r.x=clamp(r.x,-2.75,3.6);
   if(r.x-l.x<.85){const x=(l.x+r.x)/2;l.x=x-.425;r.x=x+.425}
   l.gap=r.gap=r.x-l.x;l.high=r.state==='heavy';r.high=l.state==='heavy';
-  this.updateGrapple();
+  this.updateGrapple();l.gap=r.gap=r.x-l.x;
   for(const f of this.p){
    f.previous=f.blade;f.previousLeft=f.leftBlade;f.oldBody=f.body;f.oldCatchHand=f.catchHand;
    f.leftBlade=null;f.catchHand=null;
@@ -356,7 +374,7 @@ export function opponent(game,mode){
 
 // Exercises use the same inputs and collision path as live play.
 export const drills=[
- ['myriad',3.1,110],['ride',3.05,85],['echo',1.72,94],
+ ['myriad',3.1,110],['echo',1.72,94],
  ['catch',1.56,230],['draw',2.48,74],['ward',3.1,108]
 ];
 export function drillInput(g,i,t){
@@ -373,5 +391,5 @@ export function drillInput(g,i,t){
    else if(a.demoCuts===1){if(b.x-a.x>1.55)a.move=1;else{a.move=0;g.input(0,'heavy');a.demoCuts=2}}
   }
  }
- if(key==='ride'){g.p[0].move=t<37?1:-1;if(t===61)g.input(0,'draw')}
+
 }

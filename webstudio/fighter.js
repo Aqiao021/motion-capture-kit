@@ -85,7 +85,8 @@ export function fighter(model,hiltColor=0xf9ba5b){
   const rad=Math.PI/180,face=euler(0,f.dir*Math.PI/2),ko=f.state==='ko'?ease(f.t,0,24):0;
   const flying=f.state==='ride',lift=altitude(f);
   const dash=f.state==='draw'?Math.sin(Math.PI*ramp(f.t,9,20)):0;
-  group.position.set(f.x,lift+.115*dash,-p.side*f.dir);
+  f.depth=-p.side*f.dir;
+  group.position.set(f.x,lift+.115*dash,f.depth);
   group.quaternion.copy(face);
   const local=(x,y,z)=>new V(x,y,z).applyQuaternion(face).add(group.position);
   const relative=(x,y,z)=>new V(x,y,z).applyQuaternion(face);
