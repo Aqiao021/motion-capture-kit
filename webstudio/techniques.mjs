@@ -15,14 +15,56 @@ export function altitude(f){
 export function shield(f){
  return f.state==='ward'?.92*ramp(f.t,0,5)*(1-ramp(f.t,75,85)):0;
 }
+// Four independently released rings. The same continuous path drives rendering and CCD.
 export function volley(f,i){
- const wave=Math.floor(i/6),t=f.t,launch=26+wave*7;
- const angle=i*Math.PI/3+wave*.32+Math.min(t,26)*.037;
- const u=ramp(t,launch,launch+26),v=ramp(t,0,20);
- const radius=(.36+.54*v)*(1-ramp(u,.06,.44));
- const x=f.x+f.dir*(-.68+u*5.95),z=radius*Math.sin(angle);
- const y=1.23+radius*Math.cos(angle);
- return [[x,y,z],[x+f.dir*.61,y+.25*(1-v),z*.83]];
+ const wave=Math.floor(i/6),slot=i%6,t=f.t,launch=26+wave*7;
+ const spin=.079,phase=slot*Math.PI/3+wave*.53;
+ const gather=ramp(t,0,16);
+ const u=ramp(t,launch,launch+26);
+ const orbitTime=t<=launch?t:launch+5*(1-Math.exp(-(t-launch)/5));
+ const angle=phase+orbitTime*spin;
+ // A slow orbit, breathing radius and staggered height keep the suspended formation alive.
+ const r=(.31+.56*gather)*(1-ramp(u,.025,.36));
+ const pulse=.065*Math.sin(orbitTime*.19+i*.73);
+ const z=(r+pulse*(1-u))*Math.sin(angle)+.27*Math.sin(Math.PI*u)*Math.sin(phase);
+ const y=1.38+r*Math.cos(angle)+wave*.095*(1-ramp(u,0,.5))+.27*Math.sin(Math.PI*u);
+ const x=f.x+f.dir*(-.67-wave*.15+u*(5.95+wave*.15)+.08*Math.sin(angle)*(1-u));
+ // The blade pitches and yaws while floating, then rotates into the outgoing trajectory.
+ const align=ramp(t,launch-5,launch+6);
+ const yaw=(1-align)*(.32*Math.sin(angle+.6)) + align*.11*Math.sin(phase)*(1-u);
+ const pitch=(1-align)*(.65+.30*Math.sin(angle)) - align*.12*Math.sin(Math.PI*u);
+ const len=.72;
+ return [[x,y,z],[x+f.dir*len*Math.cos(pitch)*Math.cos(yaw),y+len*Math.sin(pitch),z+len*Math.cos(pitch)*Math.sin(yaw)]];
+}
+// Camera cues use simulation time. Dramatic angles are reserved for demo or optional cinema mode.
+export function cinema(fighters,aspect,enabled=true){
+ const [a,b]=fighters,gap=b.x-a.x,mid=(a.x+b.x)/2;
+ const air=Math.max(altitude(a),altitude(b));
+ const broad=Math.max(4.95+air*2.15,(gap+2.67)*2/aspect);
+ const f=fighters.find(p=>p.state==='myriad')||fighters.find(p=>['draw','echo','ride','catch','ward','heavy'].includes(p.state));
+ let focusX=mid,focusY=1+air*.45,distance=broad,yaw=0,lift=.55,rate=1;
+ if(enabled&&f){
+  const t=f.t,s=f.state,total=arts[s]?.total||54;
+  const envelope=ramp(t,0,13)*(1-ramp(t,total-14,total));
+  if(s==='myriad'){
+   const gather=1-ramp(t,18,38),release=ramp(t,18,38)*(1-ramp(t,65,83));
+   focusX+=envelope*((f.x-mid)*.65*gather+f.dir*.22*release);
+   focusY+=envelope*(.48*gather+.13*release);
+   yaw=f.dir*envelope*(-.66*gather+.28*release);
+   distance=broad*(1-envelope*.19*gather+envelope*.04*release);
+   lift=.55+envelope*(-.37*gather+.42*release);
+   rate=1-envelope*(.40*gather+.19*release);
+  }else{
+   const strike=ramp(t,7,19)*(1-ramp(t,total-15,total));
+   yaw=f.dir*envelope*(s==='ride'?.42:-.3+strike*.55);
+   distance=broad*(1-envelope*.13*(1-air*.5));
+   focusX+=envelope*(f.x-mid)*.20;
+   lift=.55+envelope*(s==='ride'?.27:-.26);
+   rate=1-.21*envelope*strike;
+  }
+ }
+ // Offset on the near side of the fight, preserving left/right orientation.
+ return {target:[focusX,focusY,0],position:[focusX+Math.sin(yaw)*distance,focusY+lift,Math.cos(yaw)*distance],rate};
 }
 export const cutIndex=t=>Math.floor((t-9)/15);
 export const cutting=f=>f.state==='echo'&&active(f)&&(f.t-9)%15<=8;
@@ -40,14 +82,23 @@ export function artPose(f,p){
  }else if(s==='catch'){
   Object.assign(p,{x:-.045,y:1.18,z:.43,drop:.16,twist:0,lean:13});
  }else if(s==='myriad'){
-  const cast=ramp(t,20,31);
-  Object.assign(p,{x:-.15,y:1.68-.48*cast,z:.13+.41*cast,az:0,el:78-74*cast,
-   drop:.11,twist:-32+52*cast,lean:3+cast*11});
+  // Preparation, circular gathering, wrist-led cast, recoil and settle.
+  const wind=ramp(t,0,9)*(1-ramp(t,13,23));
+  const rise=ramp(t,8,22),cast=ramp(t,23,33),settle=ramp(t,34,48);
+  const flick=Math.sin((t-32)*Math.PI/7)*ramp(t,32,37)*(1-ramp(t,58,68));
+  const swing=Math.sin(Math.PI*ramp(t,6,24));
+  Object.assign(p,{x:-.26-.27*wind-.24*swing+.19*rise+.18*cast-.09*settle,
+   y:1.06-.15*wind+.61*rise-.47*cast-.08*settle+.035*flick,
+   z:.31-.19*wind-.09*swing+.31*cast-.11*settle,
+   az:-32-54*wind+27*rise+12*cast+7*flick,
+   el:63-42*wind+37*rise-86*cast+11*settle+5*flick,
+   drop:.055+.10*wind+.09*cast,twist:-15-34*wind-17*rise+57*cast-9*settle,
+   lean:6-7*rise+19*cast-9*settle});
  }else if(s==='ward'){
   Object.assign(p,{x:-.16,y:1.04,z:.32,az:84,el:72,twist:Math.sin(t*.12)*12,drop:.15});
  }
  for(const [k,v] of Object.entries({x:-.26,y:1.06,z:.31,az:-32,el:63,drop:.055,twist:-15,lean:6}))
-  p[k]=v+(p[k]-v)*w;
+  p[k]=v+(p[k]-v)*(s==='myriad'?1-ramp(t,68,a.total):w);
  return p;
 }
 

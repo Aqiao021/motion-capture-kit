@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {Duel,opponent,phase,drills,drillInput} from './combat.mjs';
-import {arts,volley,shield,altitude,cutting} from './techniques.mjs';
+import {arts,volley,shield,altitude,cutting,cinema,ramp} from './techniques.mjs';
 import {fighter} from './fighter.js';
 const $=id=>document.getElementById(id),container=$('stage'),V=T.Vector3;
 const world=new T.Scene(),camera=new T.PerspectiveCamera(29,1,.1,85);
@@ -52,15 +52,35 @@ const pad=[['a','A','后退'],['d','D','前进'],['j','J','轻击','light'],['k'
 const skillKeys=['myriad','ride','echo','catch','draw','ward'];
 skillKeys.forEach((id,i)=>pad.push([String(i+1),String(i+1),arts[id].name,id]));
 const echoes=[];
-const aura=[0,1].map(()=>{
+// A forged sword silhouette, with a diamond ridge, sharpened point and hilt.
+function flyingSword(color){
+ const root=new T.Group();world.add(root);
+ const g=new T.BufferGeometry(),points=[],colors=[],indices=[];
+ const rings=[[-.5,.065,.023],[.30,.053,.018],[.5,0,0]];
+ const tint=new T.Color(color);
+ rings.forEach(([y,w,d])=>[[w,0],[0,d],[-w,0],[0,-d]].forEach(([x,z],j)=>{
+  points.push(x,y,z); const c=tint.clone().lerp(new T.Color(j%2?0xffffff:0x5e9ba5),j%2?.65:.28);
+  colors.push(c.r,c.g,c.b);
+ }));
+ for(let r=0;r<2;r++)for(let j=0;j<4;j++){const a=r*4+j,b=r*4+(j+1)%4;indices.push(a,b,b+4,a,b+4,a+4)}
+ g.setAttribute('position',new T.Float32BufferAttribute(points,3));
+ g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(indices);
+ root.add(new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})));
+ shape(new T.BoxGeometry(.24,.038,.055),0xc9a66a,0,-.51,0,root);
+ shape(new T.CylinderGeometry(.028,.028,.22,8),0x203647,0,-.64,0,root);
+ shape(new T.SphereGeometry(.041,8,6),0xc9a66a,0,-.76,0,root);
+ const geometry=new T.BufferGeometry(),verts=new Float32Array(12*2*3),ix=[];
+ for(let i=0;i<11;i++){const j=i*2;ix.push(j,j+1,j+2,j+1,j+3,j+2)}
+ geometry.setAttribute('position',new T.BufferAttribute(verts,3).setUsage(T.DynamicDrawUsage));geometry.setIndex(ix);
+ const trail=new T.Mesh(geometry,new T.MeshBasicMaterial({color,transparent:true,opacity:.45,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending}));
+ trail.frustumCulled=false;world.add(trail);root.visible=trail.visible=false;
+ return {root,trail};
+}
+const aura=[0,1].map((_,n)=>{
  const rings=Array.from({length:4},(_,i)=>shape(new T.TorusGeometry(1,.012,6,72),i%2?0x70e6f7:0xffdf91,0,0,0));
- const bolts=Array.from({length:24},(_,i)=>{
-  const blade=shape(new T.ConeGeometry(.026,1,6),i%2?0x81feff:0xffdd8b,0,0,0);
-  shape(new T.BoxGeometry(.15,.025,.027),0x34424c,0,-.46,0,blade);
-  return blade;
- });
- for(const o of [...bolts,...rings])o.visible=false;
- return {rings,bolts};
+ const bolts=Array.from({length:24},()=>flyingSword(n?0xffd29a:0x9ff8ff));
+ for(const o of rings)o.visible=false;
+ return {rings,bolts,landTimes:new Map(),last:null};
 });
 function snapshot(rig){
  const ghost=new T.Group(),mat=new T.MeshBasicMaterial({color:0x8ef4ff,transparent:true,depthWrite:false,opacity:.35});
@@ -92,14 +112,32 @@ function effects(f,i){
   ring.position.set(f.x,1.08,0);ring.scale.setScalar(radius);
   ring.rotation.set(.45*j,f.t*.045+j*.83,j*.7);
  });
- fx.bolts.forEach((bolt,j)=>{
-  const packet=Math.floor(j/6);
-  bolt.visible=f.state==='myriad'&&f.t>j%6&&f.t<52+packet*7&&!f.landed.has(packet);
-  if(!bolt.visible)return;
-  const [h,tip]=volley(f,j).map(p=>new V(...p));
-  bolt.position.lerpVectors(h,tip,.5);bolt.scale.y=h.distanceTo(tip);
-  bolt.quaternion.setFromUnitVectors(new V(0,1,0),tip.sub(h).normalize());
+ if(fx.last!==f){fx.last=f;fx.landTimes.clear()}
+ if(f.state!=='myriad'||f.t<=1)fx.landTimes.clear();
+ if(f.state==='myriad')for(const packet of f.landed)if(!fx.landTimes.has(packet))fx.landTimes.set(packet,f.t);
+ fx.bolts.forEach(({root,trail},j)=>{
+  const packet=Math.floor(j/6),launch=26+packet*7,hit=fx.landTimes.get(packet),t=hit??f.t;
+  const fade=hit===undefined?1:1-ramp(f.t,hit,hit+5);
+  const grow=ramp(f.t,j%6,j%6+8);
+  root.visible=f.state==='myriad'&&grow>.001&&t<52+packet*7&&fade>.001;
+  trail.visible=root.visible&&t>=launch;
+  if(!root.visible)return;
+  const [h,tip]=volley({...f,t},j).map(p=>new V(...p));
+  root.position.lerpVectors(h,tip,.5);root.scale.setScalar(h.distanceTo(tip)*grow*fade);
+  root.quaternion.setFromUnitVectors(new V(0,1,0),tip.sub(h).normalize());
+  if(trail.visible){
+   const pos=trail.geometry.attributes.position;
+   for(let k=0;k<12;k++){
+    const st=Math.max(launch,t-k*.58),[a,b]=volley({...f,t:st},j);
+    const center=new V(...a).lerp(new V(...b),.63);
+    const w=.045*(1-k/11)*fade;
+    pos.setXYZ(k*2,center.x,center.y-w,center.z);
+    pos.setXYZ(k*2+1,center.x,center.y+w,center.z);
+   }
+   pos.needsUpdate=true;trail.material.opacity=.42*fade;
+  }
  });
+
 }
 const sequence={15:'light',28:'light',48:'heavy',105:'draw',131:'light',156:'evade',245:'draw',269:'heavy'};
 function notify(text,frames=30){$('message').textContent=text;msg=frames}
@@ -224,16 +262,21 @@ function update(){
  if(game.over&&game.p.some(f=>f.t>=45&&f.state==='ko'))running=false;
  hud();
 }
-let last=0;
+let last=0,look=new V(0,1,0);
 function render(now){
- timer+=Math.min(.12,(now-last)/1000);last=now;
+ const dt=Math.min(.12,Math.max(0,(now-last)/1000));last=now;
+ const cine=$('cinema').checked;
+ const pace=ready&&demo&&cine?cinema(game.p,camera.aspect).rate:1;
+ timer+=dt*pace;
  while(timer>=1/60){if(running)update();timer-=1/60}
  if(ready){
-  const [a,b]=game.p,x=(a.x+b.x)/2;
-  const air=Math.max(altitude(a),altitude(b)),focus=1+air*.45;
-  const distance=Math.max(4.95+air*2.15,(b.x-a.x+2.67)*2/camera.aspect);
-  camera.position.lerp(new V(x+.16,focus+.55+(Math.random()-.5)*shake,distance),.24);
-  camera.lookAt(camera.position.x-.16,camera.position.y-.55+shake*Math.sin(step*3),0);
+  const shot=cinema(game.p,camera.aspect,cine);
+  const smooth=1-Math.exp(-dt*8);
+  const desired=new V(...shot.position),target=new V(...shot.target);
+  desired.y+=Math.sin(step*2.7)*shake;
+  desired.x+=Math.cos(step*1.9)*shake*.65;
+  camera.position.lerp(desired,smooth);
+  look.lerp(target,smooth);camera.lookAt(look);
  }
  renderer.render(world,camera);
 }

@@ -45,7 +45,7 @@ export function bladePose(f){
    az=6+w*(7-108*arc);el=53+w*(-53+arc*18);twist=-15-arc*w*50;
    drop+=w*.105;
   }
- }else if(neutral(f)){az=-32;el=63
+ }else if(neutral(f)){const breath=Math.sin(t*.10);az=-32+2.4*breath;el=63+1.8*breath;y+=.009*breath
  }else if(s==='guard'){
   x=f.high?.01:-.045;y=.96;z=.36;az=85;el=f.high?81:54;drop=.12;twist=19;
  }else if(s==='evade'){

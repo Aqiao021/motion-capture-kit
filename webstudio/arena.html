@@ -8,7 +8,7 @@
 #stage{height:clamp(320px,58vh,750px)}#skills{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}#skills button{padding:10px 3px;border-color:#59717a;background:linear-gradient(120deg,#20383e,#1d2d35)}#skills small{display:block;margin-top:5px;letter-spacing:1px}#skills .dim{color:#93a2a6;border-color:#273c45}#skills .casting{color:#ffe3af;border-color:#ffd589}#buttons{margin-bottom:0}#buttons button{padding:8px}#skills b{margin-right:6px}
 @media(max-width:740px){#skills{grid-template-columns:repeat(3,1fr)}#stage{height:43vh}}
 </style>
-<main><header><h1>听雪台 <small>映动 · 试剑</small></h1><div class="row"><select id="mode" aria-label="对手模式"><option value="duel">主动对练</option><option value="still">木桩练习</option><option value="guard">防守练习</option></select><button id="swap">互换角色</button><button id="artsDemo">六招演示</button><button id="demo">招式演示</button><button id="restart">重新开局 R</button></div></header>
+<main><header><h1>听雪台 <small>映动 · 试剑</small></h1><div class="row"><select id="mode" aria-label="对手模式"><option value="duel">主动对练</option><option value="still">木桩练习</option><option value="guard">防守练习</option></select><label style="display:flex;align-items:center;gap:5px;font-size:13px"><input type="checkbox" id="cinema" checked>电影运镜</label><button id="swap">互换角色</button><button id="artsDemo">六招演示</button><button id="demo">招式演示</button><button id="restart">重新开局 R</button></div></header>
 <div id="stage"><div class="stats">
 <div class="fighter"><div class="name"><strong id="n0">云清霜</strong><span id="s0"></span></div><div class="bar"><i id="hp0"></i></div><div class="bar qi"><i id="qi0"></i></div></div>
 <div id="status">加载中</div>

@@ -72,7 +72,11 @@ export function fighter(model){
   if(owner!==f){owner=f;prev=null;state={};feet=[];stride=null}
   for(const [o,p,q] of rest){o.position.copy(p);o.quaternion.copy(q)}
   const raw=bladePose(f),p={...raw};
-  if(prev)for(const key in p)p[key]=T.MathUtils.lerp(prev[key],raw[key],moves[f.state]&&f.t>4?.91:.46);
+  if(prev)for(const key in p){
+   const m=moves[f.state],striking=m&&f.t>=m.start-3&&f.t<=m.end+1;
+   const factor=f.state==='myriad'?.65:striking?.91:m?.68:.46;
+   p[key]=T.MathUtils.lerp(prev[key],raw[key],factor);
+  }
   prev=p;
   const rad=Math.PI/180,face=euler(0,f.dir*Math.PI/2),ko=f.state==='ko'?ease(f.t,0,24):0;
   const flying=f.state==='ride',lift=altitude(f);
@@ -109,6 +113,11 @@ export function fighter(model){
    orient(foot,face.clone().multiply(euler(-ko*.8,s*.13)));
    const arm=b[name+'Arm'],elbow=b[name+'ForeArm'],hand=b[name+'Hand'];
    const goal=s<0?local(p.x,p.y-ko*.68,p.z):local(.3+p.twist*.002,1.14-p.drop*.65-ko*.68,.28-p.twist*.004);
+   if(f.state==='myriad'&&s>0){
+    const t=f.t,wind=ramp(t,0,9)*(1-ramp(t,14,23)),lift=ramp(t,7,22)*(1-ramp(t,27,36));
+    const release=ramp(t,23,36)*(1-ramp(t,52,86));
+    goal.add(relative(.20*wind+.15*lift, .16*lift-.13*release, -.14*wind+.22*release));
+   }
    if(flying)goal.copy(local(s*.57,1.2+s*.08,.1));
    if(f.state==='catch')goal.copy(local(s*.046,1.13,.41));
    if(f.state==='bind')goal.fromArray(f.lock).add(relative(.04*s,-.04,0));
